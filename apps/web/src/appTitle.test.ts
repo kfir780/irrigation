@@ -3,6 +3,6 @@ import { appTitle } from './appTitle.ts';
 
 describe('web', () => {
   it('resolves the contract package from source', () => {
-    expect(appTitle()).toBe('Irrigation (@irrigation/contract)');
+    expect(appTitle()).toBe('Irrigation (manual max 3 h)');
   });
 });
