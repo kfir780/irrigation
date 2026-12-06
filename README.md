@@ -38,7 +38,8 @@ pnpm dev                  # backend + web in watch mode
 | `pnpm test:integration` | integration tests (needs Docker for Mosquitto) |
 | `pnpm lint`             | ESLint                                         |
 | `pnpm typecheck`        | `tsc --noEmit` in every workspace              |
-| `pnpm format`           | Prettier                                       |
+| `pnpm format`           | Prettier (write)                               |
+| `pnpm format:check`     | Prettier (check only, no writes)               |
 | `pnpm build`            | build all workspaces (contract first)          |
 
 Workspaces import `@irrigation/contract` through its `source` export condition, so dev and

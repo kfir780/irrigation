@@ -24,7 +24,7 @@ apps/backend   apps/web   apps/simulator   packages/contract   firmware/
 - `pnpm install`: install all workspaces
 - `pnpm test`: unit + API tests (fast, no network, no Docker)
 - `pnpm test:integration`: integration tests (needs Docker for Mosquitto)
-- `pnpm lint` / `pnpm typecheck` / `pnpm format`
+- `pnpm lint` / `pnpm typecheck` / `pnpm format` / `pnpm format:check`
 - `pnpm build`: build all workspaces
 - `pnpm dev`: run backend + web locally
 - `pnpm --filter <name> <script>`: run a script in one workspace

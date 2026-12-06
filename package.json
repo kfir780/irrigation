@@ -16,7 +16,8 @@
     "test:integration": "vitest run -c vitest.integration.config.ts --passWithNoTests",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
