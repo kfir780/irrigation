@@ -154,12 +154,34 @@ describe('schedule bodies and responses', () => {
 });
 
 describe('API', () => {
-  it('coerces path params to positive integers', () => {
+  it('parses path params to positive integers', () => {
     expect(tapParamsSchema.parse({ id: '3' })).toEqual({ id: 3 });
     expect(scheduleParamsSchema.parse({ id: '3', sid: '12' })).toEqual({ id: 3, sid: 12 });
-    for (const id of ['0', '-1', '1.5', 'abc']) {
-      expect(tapParamsSchema.safeParse({ id }).success, id).toBe(false);
-    }
+    expect(tapParamsSchema.parse({ id: '1' })).toEqual({ id: 1 });
+    expect(tapParamsSchema.parse({ id: '9007199254740991' })).toEqual({
+      id: Number.MAX_SAFE_INTEGER,
+    });
+  });
+
+  it.each([
+    ['1e1', 'exponent notation'],
+    ['0x10', 'hex'],
+    ['0b11', 'binary'],
+    ['03', 'leading zero'],
+    [' 3', 'leading space'],
+    ['3 ', 'trailing space'],
+    ['+3', 'plus sign'],
+    ['-1', 'negative'],
+    ['0', 'zero'],
+    ['1.5', 'decimal'],
+    ['3.0', 'decimal zero'],
+    ['', 'empty'],
+    ['abc', 'not a number'],
+    ['Infinity', 'Infinity'],
+    ['9007199254740992', 'beyond MAX_SAFE_INTEGER'],
+  ])('rejects path id %j (%s)', (id) => {
+    expect(tapParamsSchema.safeParse({ id }).success).toBe(false);
+    expect(scheduleParamsSchema.safeParse({ id: '1', sid: id }).success).toBe(false);
   });
 
   it('accepts a tap list', () => {
