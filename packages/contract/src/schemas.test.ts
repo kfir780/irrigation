@@ -257,6 +257,7 @@ describe('errors', () => {
 
   it('exposes error codes as constants', () => {
     expect(ERROR_CODES.DEVICE_OFFLINE).toBe('DEVICE_OFFLINE');
+    expect(ERROR_CODES.NOT_FOUND).toBe('NOT_FOUND');
     expect(ERROR_CODES.SCHEDULE_OVERLAP).toBe('SCHEDULE_OVERLAP');
   });
 
