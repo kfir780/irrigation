@@ -267,7 +267,11 @@ importers:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)
 
-  packages/contract: {}
+  packages/contract:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
 packages:
 

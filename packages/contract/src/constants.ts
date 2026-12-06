@@ -1,0 +1,47 @@
+/** Days of the week. The index is the day number: the week starts on Sunday (0). */
+export const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
+export type Day = (typeof DAYS)[number];
+
+/** Local wall-clock `HH:mm`, 00:00 to 23:59. Groups: hours, minutes. */
+export const START_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export const SECONDS_PER_MINUTE = 60;
+export const MINUTES_PER_DAY = 24 * 60;
+export const MINUTES_PER_WEEK = DAYS.length * MINUTES_PER_DAY; // 10,080
+
+/** Manual open limit. There is no open without a limit (DESIGN.md §2). */
+export const MANUAL_MAX_DURATION_SEC = 3 * 60 * 60;
+
+/** Schedule durations are whole minutes, from 1 minute up to this max (DESIGN.md §2). */
+export const SCHEDULE_MIN_DURATION_SEC = SECONDS_PER_MINUTE;
+export const SCHEDULE_MAX_DURATION_SEC = 3 * 60 * 60;
+
+/**
+ * Largest durationSec the backend ever sends in `irrigation/cmd/open`.
+ * The firmware's own limit must be at least this value, and must be updated
+ * whenever either max above is raised (DESIGN.md §3).
+ */
+export const COMMAND_MAX_DURATION_SEC = Math.max(
+  MANUAL_MAX_DURATION_SEC,
+  SCHEDULE_MAX_DURATION_SEC,
+);
+
+export interface TopicSpec {
+  readonly topic: string;
+  readonly qos: 0 | 1 | 2;
+  readonly retain: boolean;
+}
+
+/**
+ * MQTT topics with their QoS and retain flag (DESIGN.md §4).
+ * Publish through these specs so the retain flag cannot be set wrong:
+ * commands and events are never retained; current or desired truth is.
+ */
+export const TOPICS = {
+  cmdOpen: { topic: 'irrigation/cmd/open', qos: 1, retain: false },
+  cmdClose: { topic: 'irrigation/cmd/close', qos: 1, retain: false },
+  cmdActive: { topic: 'irrigation/cmd/active', qos: 1, retain: true },
+  state: { topic: 'irrigation/state', qos: 1, retain: true },
+  status: { topic: 'irrigation/status', qos: 1, retain: true },
+  eventRejected: { topic: 'irrigation/event/rejected', qos: 1, retain: false },
+} as const satisfies Record<string, TopicSpec>;
