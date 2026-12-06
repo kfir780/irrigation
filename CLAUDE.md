@@ -3,6 +3,7 @@
 Home irrigation controller: ESP32 + Raspberry Pi + web app. **DESIGN.md is the source of truth** for requirements, the MQTT contract, the REST API, the data model and the scheduler rules. Read it before any task.
 
 ## Stack
+
 - Node 24 LTS, TypeScript (strict), pnpm workspaces
 - Backend: Fastify + zod (`fastify-type-provider-zod`), SQLite (`better-sqlite3`) + Drizzle, `mqtt` (mqtt.js), Luxon, pino (Fastify's logger)
 - Web: React + Vite
@@ -13,15 +14,17 @@ Home irrigation controller: ESP32 + Raspberry Pi + web app. **DESIGN.md is the s
 - Deploy: Docker Compose on Raspberry Pi 4 (ARM64)
 
 ## Layout
+
 ```
 apps/backend   apps/web   apps/simulator   packages/contract   firmware/
 ```
 
 ## Commands
+
 - `pnpm install`: install all workspaces
 - `pnpm test`: unit + API tests (fast, no network, no Docker)
 - `pnpm test:integration`: integration tests (needs Docker for Mosquitto)
-- `pnpm lint` / `pnpm typecheck` / `pnpm format`
+- `pnpm lint` / `pnpm typecheck` / `pnpm format` / `pnpm format:check`
 - `pnpm build`: build all workspaces
 - `pnpm dev`: run backend + web locally
 - `pnpm --filter <name> <script>`: run a script in one workspace
@@ -29,6 +32,7 @@ apps/backend   apps/web   apps/simulator   packages/contract   firmware/
 (Keep this list in sync with the real scripts in package.json.)
 
 ## Working rules
+
 - Follow DESIGN.md. If a task needs a change to the contract, API, data model or scheduler rules, **propose it first** and update DESIGN.md in the same change.
 - Work in small tasks. For anything non-trivial, show a plan before writing code.
 - Stay in scope. No unrelated refactors or "while I'm here" changes; list suggestions at the end instead.
@@ -39,9 +43,11 @@ apps/backend   apps/web   apps/simulator   packages/contract   firmware/
 - If something is unclear or DESIGN.md seems wrong, ask. Don't guess.
 
 ## Definition of done
+
 A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm test`, and the PR description says what changed and how it was tested.
 
 ## Code conventions
+
 - TypeScript strict; no `any` (use `unknown` and narrow). No non-null assertions without a comment explaining why.
 - **Backend layers:** routes (HTTP only: parse, call service, map result to status code) → services (business rules) → repositories (DB access). No business logic in route handlers, no SQL outside repositories.
 - **Inject dependencies** that touch the outside world: clock, MQTT client, DB. Services receive them as parameters, so tests can swap in fakes and the simulator.
@@ -52,20 +58,24 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 - **DB:** schema changes only through Drizzle migrations. Never edit a migration that has already been applied; add a new one.
 
 ## Testing rules
+
 - Every change comes with tests. Tests are deterministic: fake clock, no real `setTimeout`/sleeps, no network in unit tests.
 - Never weaken or delete a failing test to make it pass. If you think a test is wrong, say so and explain why.
 - Bug fixes start with a test that reproduces the bug.
 
 ## Firmware rules
+
 - No blocking `delay()` in the main loop (it starves the watchdog and MQTT keepalive); use non-blocking timers.
 - Relay pins must not be ESP32 strapping pins (see DESIGN.md hardware checks).
 - Firmware can only be verified on real hardware. Never claim firmware works because it compiles; say what still needs a bench test. Flashing is done by the owner.
 
 ## Security (home LAN, still)
+
 - Mosquitto requires username/password; no anonymous access. Credentials come from env/secrets files.
 - CORS limited to the web app's own origin. Only the web port and MQTT port are exposed, on the LAN only.
 
 ## Git workflow
+
 - Never commit directly to `main`.
 - One branch per task: `feat/<short-name>`, `fix/<short-name>`, `chore/<short-name>`, `docs/<short-name>`.
 - Small commits with clear messages (Conventional Commits style: `feat(contract): add overlap validation`).
@@ -74,6 +84,7 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 - When a task is done: push the branch and open a pull request to `main` describing what changed and how it was tested. Do not merge; the owner reviews and merges.
 
 ## Safety rules (do not break)
+
 - Every open carries a duration. There is no open-without-limit (manual max 3 hours).
 - `irrigation/cmd/open` and `cmd/close` are **never retained**.
 - The main tap is derived on the ESP32, never commanded.
@@ -83,6 +94,7 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 - The scheduler takes an injected clock; no direct `Date.now()` in scheduling logic.
 
 ## Environment
+
 - Development on Windows (PowerShell). Scripts in package.json must be cross-platform (no bash-only commands).
 - Line endings: LF in the repo (`.gitattributes` with `* text=auto eol=lf`), since files run in Linux containers on the Pi.
 - Node version pinned in `.nvmrc` and the `engines` / `packageManager` fields of the root package.json.
