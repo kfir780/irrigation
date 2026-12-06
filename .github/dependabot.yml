@@ -1,0 +1,33 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: sunday
+      time: '06:00'
+      timezone: Asia/Jerusalem
+    commit-message:
+      prefix: ci
+
+  # "npm" is Dependabot's ecosystem name for pnpm as well; the root covers the workspace.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: sunday
+      time: '06:00'
+      timezone: Asia/Jerusalem
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Types must match the Node major in .nvmrc.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+    # Only propose releases that have been out for 3 days (supply-chain safety).
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: chore
+      include: scope
