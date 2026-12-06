@@ -4,8 +4,17 @@ import { MANUAL_MAX_DURATION_SEC } from './constants.js';
 
 // REST API (DESIGN.md §5). Schedule bodies and responses live in schedule.ts.
 
-/** Path params arrive as strings; coerce to positive integers. */
-const pathIdSchema = z.coerce.number().int().positive();
+/**
+ * Path params arrive as strings. Accept only plain positive integers ("3", "12"):
+ * no sign, leading zero, whitespace, decimal, exponent or hex/binary prefix,
+ * which Number() would otherwise accept. The pipe rejects values beyond
+ * Number.MAX_SAFE_INTEGER.
+ */
+const pathIdSchema = z
+  .string()
+  .regex(/^[1-9]\d*$/, 'must be a positive integer without sign or leading zeros')
+  .transform(Number)
+  .pipe(z.number().int().positive());
 
 export const tapParamsSchema = z.object({ id: pathIdSchema });
 export const scheduleParamsSchema = z.object({ id: pathIdSchema, sid: pathIdSchema });
