@@ -77,7 +77,7 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 ## Git workflow
 
 - Never commit directly to `main`.
-- One branch per task: `feat/<short-name>`, `fix/<short-name>`, `chore/<short-name>`, `docs/<short-name>`.
+- One branch per task: `feat/<short-name>`, `fix/<short-name>`, `chore/<short-name>`, `docs/<short-name>`, `ci/<short-name>`.
 - Small commits with clear messages (Conventional Commits style: `feat(contract): add overlap validation`).
 - Run lint, typecheck and tests before every commit.
 - Commit the lockfile (`pnpm-lock.yaml`). Never commit build output, `node_modules`, `.env` or the SQLite DB file.
