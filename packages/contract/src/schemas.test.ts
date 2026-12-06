@@ -5,6 +5,7 @@ import {
   scheduleParamsSchema,
   systemBodySchema,
   tapListSchema,
+  tapPatchSchema,
   tapParamsSchema,
 } from './api.js';
 import {
@@ -13,6 +14,7 @@ import {
   MINUTES_PER_DAY,
   MINUTES_PER_WEEK,
   SCHEDULE_MAX_DURATION_SEC,
+  TAP_NAME_MAX_LENGTH,
   TOPICS,
 } from './constants.js';
 import { ERROR_CODES, errorResponseSchema, scheduleOverlapErrorSchema } from './errors.js';
@@ -182,6 +184,25 @@ describe('API', () => {
   ])('rejects path id %j (%s)', (id) => {
     expect(tapParamsSchema.safeParse({ id }).success).toBe(false);
     expect(scheduleParamsSchema.safeParse({ id: '1', sid: id }).success).toBe(false);
+  });
+
+  it('accepts a tap rename and trims the name', () => {
+    expect(tapPatchSchema.parse({ name: 'Front lawn' })).toEqual({ name: 'Front lawn' });
+    expect(tapPatchSchema.parse({ name: '  Garden  ' })).toEqual({ name: 'Garden' });
+    expect(tapPatchSchema.parse({ name: 'x'.repeat(TAP_NAME_MAX_LENGTH) }).name).toHaveLength(
+      TAP_NAME_MAX_LENGTH,
+    );
+    expect(tapPatchSchema.parse({ name: 'גינה קדמית' })).toEqual({ name: 'גינה קדמית' });
+  });
+
+  it.each<[unknown, string]>([
+    ['', 'empty'],
+    ['   ', 'only whitespace'],
+    ['x'.repeat(TAP_NAME_MAX_LENGTH + 1), 'too long'],
+    [3, 'not a string'],
+    [undefined, 'missing'],
+  ])('rejects tap name %j (%s)', (name) => {
+    expect(tapPatchSchema.safeParse({ name }).success).toBe(false);
   });
 
   it('accepts a tap list', () => {

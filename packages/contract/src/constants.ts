@@ -5,6 +5,9 @@ export type Day = (typeof DAYS)[number];
 /** Local wall-clock `HH:mm`, 00:00 to 23:59. Groups: hours, minutes. */
 export const START_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
+/** Tap names are trimmed and 1 to this many characters (DESIGN.md §5). */
+export const TAP_NAME_MAX_LENGTH = 50;
+
 export const SECONDS_PER_MINUTE = 60;
 export const MINUTES_PER_DAY = 24 * 60;
 export const MINUTES_PER_WEEK = DAYS.length * MINUTES_PER_DAY; // 10,080

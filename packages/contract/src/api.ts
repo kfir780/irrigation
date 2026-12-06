@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { commandIdSchema } from './common.js';
-import { MANUAL_MAX_DURATION_SEC } from './constants.js';
+import { MANUAL_MAX_DURATION_SEC, TAP_NAME_MAX_LENGTH } from './constants.js';
 
 // REST API (DESIGN.md §5). Schedule bodies and responses live in schedule.ts.
 
@@ -19,12 +19,20 @@ const pathIdSchema = z
 export const tapParamsSchema = z.object({ id: pathIdSchema });
 export const scheduleParamsSchema = z.object({ id: pathIdSchema, sid: pathIdSchema });
 
-/** GET /taps item */
+/** Tap name: surrounding whitespace is trimmed, then 1 to TAP_NAME_MAX_LENGTH characters. */
+export const tapNameSchema = z.string().trim().min(1).max(TAP_NAME_MAX_LENGTH);
+
+/** GET /taps item, and the 200 response of PATCH /taps/{id}. */
 export const tapSchema = z.object({
   id: z.number().int().positive(),
-  name: z.string().min(1),
+  name: tapNameSchema,
 });
 export const tapListSchema = z.array(tapSchema);
+
+/** Body of PATCH /taps/{id}: rename a tap. */
+export const tapPatchSchema = z.object({
+  name: tapNameSchema,
+});
 
 /** Body of POST /taps/{id}/open: any whole number of seconds up to the manual max. */
 export const openTapBodySchema = z.object({
@@ -44,6 +52,7 @@ export const commandAcceptedSchema = z.object({
 export type TapParams = z.infer<typeof tapParamsSchema>;
 export type ScheduleParams = z.infer<typeof scheduleParamsSchema>;
 export type Tap = z.infer<typeof tapSchema>;
+export type TapPatch = z.infer<typeof tapPatchSchema>;
 export type OpenTapBody = z.infer<typeof openTapBodySchema>;
 export type SystemBody = z.infer<typeof systemBodySchema>;
 export type CommandAccepted = z.infer<typeof commandAcceptedSchema>;
