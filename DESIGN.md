@@ -1,0 +1,252 @@
+# Home Irrigation Controller: Design
+
+Replaces an old 5-tap irrigation computer with a system that controls all 7 taps (6 zones + 1 main) from a phone or PC on the home network.
+
+## 1. Hardware
+
+| Part | Role |
+|---|---|
+| 24V **AC** supply | Powers the valve solenoids (existing) |
+| ESP32 | Device controller next to the relays |
+| 8-channel relay board | ESP32 pins drive relay coils; relay contacts switch 24VAC to each valve (7 channels used) |
+| Raspberry Pi 4 (2 or 4 GB) | Server: MQTT broker, backend, DB, web app |
+
+Valves are assumed to be standard (non-latching) 24VAC solenoids. **To confirm** from a valve label.
+Wiring from the house to the valves already exists.
+
+### Hardware safety checks (before wiring)
+- Valves are **normally closed**: no 24VAC on the solenoid means no water. Wire each valve through the relay's **NO** (normally open) contact, so a de-energized relay means a closed valve.
+- **Active-low relay boards:** many boards switch the relay ON when the input is LOW. If the ESP32 dies while the board still has power, a pin at 0V would open a valve. Verify the board's behavior, and power it so that "ESP32 dead" always means "relays off" (e.g. board and ESP32 lose power together, or wiring where no signal = relay off).
+- **Boot-time pins:** do not drive relays from ESP32 strapping pins that toggle during boot (e.g. GPIO 0, 2, 12, 15); a relay on one of them can click on at every reboot.
+- The **main valve is a second barrier**: a single stuck (welded) zone relay cannot flood once all zones close, because the main closes behind it.
+
+## 2. Requirements (v1)
+
+### Taps
+- 6 zone taps + 1 main tap.
+- The **main tap is derived, never commanded**: open ⇔ system active AND at least one zone tap is open. It is not exposed in the app.
+- Any number of zone taps may be open at once.
+
+### Schedules
+- Per tap: days of week, start time, duration. A tap may have several schedules.
+- Schedules may cross midnight (e.g. Sat 23:50 for 20 min).
+- **No overlaps** between schedules of the same tap. Rejected in the UI and validated in the backend.
+- Overlap check includes **all** schedules, enabled and disabled, so re-enabling never fails.
+- A schedule can be enabled/disabled without deleting it.
+- Max schedule duration: config value, default 3 hours (may be raised later).
+
+### Manual control
+- Open a tap manually with a chosen duration, **max 3 hours**. There is no open-without-limit.
+- Close a tap manually at any time.
+- Closing a tap during a scheduled run cancels that run; the next occurrence runs normally.
+- Manual open is **rejected** while the tap is running from a schedule.
+- If a tap is open manually and its schedule starts, the tap's end time becomes whichever is later.
+- The UI shows no Open button on a tap that is already open (only Close). If a manual open still reaches the backend for a manually open tap, it **only extends**: the end time becomes whichever is later, never shorter.
+
+### System active / inactive
+- Setting the system inactive closes all taps immediately and blocks both schedules and manual opens until it is active again.
+- Schedules that fall during inactive time are skipped (logged), not run later.
+
+### Missed runs
+- A schedule missed for any reason is skipped, not run late. Exception: if the window is still in progress (Pi restart, ESP32 reconnect), the remaining part of the window runs. See §6.
+
+### Access
+- Home network only. No authentication: all household members are trusted.
+- Remote access, if wanted later: VPN (e.g. Tailscale). It does not change the architecture.
+
+## 3. Architecture
+
+```
+[Phone / PC browser]
+        │  REST (commands, CRUD) + SSE (live state)
+        ▼
+[Raspberry Pi 4]  (Docker Compose)
+  ├─ backend (Node/TS, Fastify): API, scheduler, state mirror, history, serves web app
+  ├─ SQLite (file on a mounted volume)
+  └─ Mosquitto (MQTT broker)
+        │  MQTT over home Wi-Fi
+        ▼
+[ESP32] ──► 8-ch relay ──► 24VAC ──► 6 zone valves + main valve
+```
+
+### Responsibilities
+
+**ESP32 (firmware)**: the safety layer.
+- Drives relays and derives the main tap.
+- Runs a timer per open tap and closes it itself when the time is up. Needs no wall clock: all timers are relative.
+- **Fail closed**: all relays closed on boot.
+- **Hardware watchdog enabled**: if the firmware freezes, the chip resets itself and boots fail-closed. A frozen loop would otherwise leave a tap open forever, since its timer would never fire.
+- Rejects opens while inactive, durations over the max, unknown taps.
+- Keeps the active flag in flash (NVS) and also receives it as a retained MQTT message.
+- Publishes full state after every change, whatever the cause.
+
+**Backend (Pi)**:
+- Source of truth for schedules, settings and history.
+- Runs the scheduler (wall clock, timezone Asia/Jerusalem).
+- Mirrors device state from MQTT and pushes it to browsers over SSE.
+- Validates every command before sending it (the ESP32 check is the second line of defense).
+
+**Web app**: React, served by the backend. One responsive app for phone and PC (PWA later).
+
+## 4. MQTT contract
+
+All payloads are JSON. Every command carries a `commandId` generated by the backend.
+
+### Pi → ESP32
+
+| Topic | Payload | QoS | Retained |
+|---|---|---|---|
+| `irrigation/cmd/open` | `{ "commandId", "tapId", "durationSec" }` | 1 | **No** |
+| `irrigation/cmd/close` | `{ "commandId", "tapId" }` | 1 | No |
+| `irrigation/cmd/active` | `{ "commandId", "active": bool }` | 1 | **Yes** |
+
+- `open` sets the tap's remaining time to `durationSec` (replace). The backend only sends it when the result is correct (e.g. extending, never shortening a running schedule).
+- `open` must **never be retained**: the broker would replay it on every ESP32 reconnect and open a tap by itself.
+- `cmd/active` is retained because it is a desired mode, not an action; a rebooted ESP32 gets it immediately.
+
+### ESP32 → Pi
+
+| Topic | Payload | QoS | Retained |
+|---|---|---|---|
+| `irrigation/state` | `{ "active", "taps": [ { "tapId", "open", "remainingSec"? } ] }` | 1 | Yes |
+| `irrigation/status` | `"online"` / `"offline"` (offline = Last Will) | 1 | Yes |
+| `irrigation/event/rejected` | `{ "commandId", "reason" }` | 1 | No |
+
+- `state` always lists **every** tap (full state, not deltas). Published after every change: command, timeout, boot.
+- Rejection reasons: `SYSTEM_INACTIVE`, `DURATION_TOO_LONG`, `UNKNOWN_TAP`.
+- **Rule:** retain what describes current or desired truth; never retain actions or events.
+- Duplicates (QoS 1) are safe: close is idempotent, a repeated open just resets the same timer.
+
+## 5. REST API
+
+| Method | Path | Body | Responses |
+|---|---|---|---|
+| GET | `/taps` | | 200 taps (id, name) |
+| GET | `/schedules` | | 200 all schedules |
+| POST | `/taps/{id}/schedules` | days, startTime, durationSec, enabled | 201 / 400 / 409 overlap |
+| PUT | `/taps/{id}/schedules/{sid}` | same | 200 / 400 / 404 / 409 |
+| PATCH | `/taps/{id}/schedules/{sid}` | `{ enabled }` | 200 / 404 |
+| DELETE | `/taps/{id}/schedules/{sid}` | | 204 / 404 |
+| POST | `/taps/{id}/open` | `{ durationSec }` | 202 / 400 / 409 |
+| POST | `/taps/{id}/close` | | 202 |
+| PUT | `/system` | `{ active }` | 202 |
+| GET | `/events` | | SSE stream |
+| GET | `/history` | | (v2) events log |
+
+- Commands return **202 Accepted**: the real result arrives through SSE once the ESP32 reports state.
+- **400**: invalid input (duration over max, unknown tap). **409**: valid input that conflicts with current state (system inactive, tap running from a schedule, schedule overlap).
+- While the ESP32 is offline (per `irrigation/status`), open, close and `PUT /system` return **409 `DEVICE_OFFLINE`** immediately, instead of 202 for a command nobody will receive. Schedule CRUD keeps working.
+- Overlap errors say what they collide with:
+  `{ "error": "SCHEDULE_OVERLAP", "conflictsWith": { "id", "days", "startTime", "durationSec" } }`
+- A schedule's routes check that it belongs to the tap in the path.
+
+### SSE (`GET /events`)
+- First event on connect is a full snapshot, so there is no separate initial fetch for state.
+- `event: state`: full state on every change: `{ online, active, taps: [ { tapId, name, open, source?, endsAt? } ] }`. The backend turns `remainingSec` into `endsAt`.
+- `event: command-rejected`: `{ commandId, tapId?, reason }`, so the UI can show why a command failed.
+- Heartbeat comment (`: ping`) every ~30 s.
+- The UI never changes tap state on click; it only shows what the ESP32 reported (it may show "Opening..." in between).
+
+## 6. Data model (SQLite)
+
+```
+taps        id, name, relay_channel
+schedules   id, tap_id, days (SUN..SAT), start_time (HH:mm), duration_sec, enabled,
+            created_at, updated_at
+system      active                       (single row; desired mode)
+events      id, tap_id?, type (opened|closed|skipped|rejected),
+            source (schedule|manual|timeout|system|boot),
+            schedule_id?, occurrence_date?, reason?, at
+```
+- Main tap is not in `taps`; only the firmware knows it.
+- Unique index on `(schedule_id, occurrence_date)` for scheduled opens/skips: the DB guarantees one run per occurrence.
+- A tap closing without a pending close command (state diff) is logged as `closed / timeout`.
+
+### Overlap validation
+- Convert each occurrence to minutes since start of week: `[day * 1440 + start, + duration)`. A week is 10,080 minutes.
+- A range that runs past 10,080 (Saturday into Sunday) is split into two ranges.
+- Two schedules of the same tap overlap if any of their ranges intersect.
+
+## 7. Scheduler
+
+**Occurrence key:** `(scheduleId, localDate)`. A schedule runs at most once a day.
+
+**Tick** every ~15 s, and once on startup (same code path, no special recovery logic):
+```
+for each enabled schedule:
+  window = occurrence of this schedule that contains now
+  if none → skip
+  if an event exists for (scheduleId, localDate) → already handled, skip
+  if system inactive → log skipped(INACTIVE), skip
+  if ESP32 offline → do nothing, retry next tick
+  if tap already open until after the window end → log opened, leave it
+  else → publish open(tapId, remainingSec), then log opened
+when a window ends with no event (e.g. ESP32 offline throughout) → log skipped(OFFLINE)
+```
+- "Already started" is the only check needed: a manual close, a finished run, or a restart mid-window all leave an `opened` event, so the occurrence is never reopened.
+- **Publish first, then log.** A crash between the two leads to a harmless re-send next tick; the opposite order could lose the rest of the window.
+- Pi restart mid-window: the first tick opens the tap for the remaining time, unless the retained ESP32 state shows it is still open.
+- **Daylight saving:** occurrences are keyed by local date, so the repeated hour in October runs once. Nonexistent times in March (02:00 to 03:00) are shifted by the timezone library (Luxon).
+- The scheduler takes an **injected clock** so all of the above is unit-testable.
+
+## 8. Tech stack
+
+| Area | Choice |
+|---|---|
+| Runtime | Node 24 LTS, TypeScript, pnpm workspaces |
+| Backend | Fastify + `fastify-type-provider-zod` |
+| Validation | zod, shared in `packages/contract` |
+| DB | SQLite (`better-sqlite3`) + Drizzle (queries, migrations) |
+| MQTT | Mosquitto broker, `mqtt` (mqtt.js) client |
+| Time | Luxon |
+| Web | React + Vite (PWA later) |
+| Firmware | PlatformIO, Arduino framework, C++, **esp-mqtt** (QoS 1 publish; PubSubClient can only publish at QoS 0), ArduinoJson |
+| Tests | Vitest; Fastify `inject()` for API tests |
+| Deploy | Docker Compose on Raspberry Pi OS 64-bit |
+| CI | GitHub Actions: tests + ARM64 image build |
+
+## 9. Repo structure
+
+```
+irrigation/
+├─ apps/backend       API, scheduler, MQTT, SSE
+├─ apps/web           React app
+├─ apps/simulator     fake ESP32 speaking the MQTT contract
+├─ packages/contract  zod schemas + types for MQTT payloads and API bodies, shared constants (max durations)
+├─ firmware/          ESP32 code (built and flashed from a PC, never runs on the Pi)
+├─ docker-compose.yml
+├─ DESIGN.md
+└─ CLAUDE.md
+```
+- Secrets (Wi-Fi, MQTT credentials) are never committed: `.env` and `firmware/secrets.h` are gitignored, with committed `.example` files.
+- The firmware cannot import the TS contract; it follows §4 of this document.
+
+## 10. Testing
+
+- **Unit:** overlap validation (midnight crossing, week wrap), scheduler with an injected clock (restart mid-window, manual close then restart, inactive, offline, DST nights).
+- **API:** Fastify `inject()` for validation and status codes.
+- **Integration:** backend + real Mosquitto (Docker) + simulator: open → state → SSE, rejections, ESP32 offline (Last Will → `DEVICE_OFFLINE`).
+- **Bench (hardware):** pull the ESP32's power with a relay on → relay drops; force a firmware hang → watchdog resets → all relays closed; reboot repeatedly → no relay clicks during boot.
+
+## 11. Operations
+
+- Daily backup of the SQLite file off the Pi.
+- Pi power supply: use a solid 5V/3A adapter; undervoltage causes random reboots.
+- Before cutover: label the old computer's wiring and keep it as a fallback; check each valve's manual override.
+
+## 12. Build order
+
+1. Repo skeleton, `CLAUDE.md`
+2. `packages/contract`: schemas, overlap validation + tests
+3. Backend + simulator (no hardware needed)
+4. Web app
+5. ESP32 firmware
+6. Bench test (relays, LEDs or multimeter instead of valves)
+7. Install on real valves, run alongside close monitoring
+
+## 13. Open items / later
+
+- Confirm valves are non-latching and normally closed.
+- Check whether the relay board is active-low, and how it is powered relative to the ESP32.
+- Final max schedule duration.
+- v2: `/history` screen, PWA install, remote access via VPN, OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.
