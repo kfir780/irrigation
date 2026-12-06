@@ -25,6 +25,10 @@ updates:
       # Types must match the Node major in .nvmrc.
       - dependency-name: '@types/node'
         update-types: [version-update:semver-major]
+      # typescript-eslint does not support TypeScript 7 yet (CI lint fails, see PR #4).
+      # Remove this entry once typescript-eslint supports TS 7.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
     # Only propose releases that have been out for 3 days (supply-chain safety).
     cooldown:
       default-days: 3
