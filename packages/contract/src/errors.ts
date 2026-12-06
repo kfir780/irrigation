@@ -7,6 +7,8 @@ export const errorCodeSchema = z.enum([
   'VALIDATION_ERROR',
   /** 400: the tap in the path does not exist. */
   'UNKNOWN_TAP',
+  /** 404: no such route. */
+  'NOT_FOUND',
   /** 404: the schedule does not exist or belongs to another tap. */
   'SCHEDULE_NOT_FOUND',
   /** 409: the schedule overlaps another schedule of the same tap. */
