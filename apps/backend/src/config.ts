@@ -14,12 +14,15 @@ const envSchema = z.object({
   PORT: portSchema.default(8080),
   HOST: z.string().min(1).default('0.0.0.0'),
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+  /** No default: a wrong path would silently start with an empty database. */
+  DB_PATH: z.string().min(1),
 });
 
 export interface Config {
   readonly port: number;
   readonly host: string;
   readonly logLevel: (typeof LOG_LEVELS)[number];
+  readonly dbPath: string;
 }
 
 export class ConfigError extends Error {
@@ -38,6 +41,6 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     );
     throw new ConfigError(`Invalid configuration:\n${problems.join('\n')}`);
   }
-  const { PORT, HOST, LOG_LEVEL } = result.data;
-  return { port: PORT, host: HOST, logLevel: LOG_LEVEL };
+  const { PORT, HOST, LOG_LEVEL, DB_PATH } = result.data;
+  return { port: PORT, host: HOST, logLevel: LOG_LEVEL, dbPath: DB_PATH };
 }

@@ -1,10 +1,18 @@
-// Backend entry point: load config, build the app, listen, shut down cleanly.
+// Backend entry point: load config, build the app, open the DB, listen, shut down cleanly.
 import { buildApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
+import { openDatabase } from './db/database.js';
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const app = buildApp({ logger: { level: config.logLevel } });
+
+  const db = openDatabase(config.dbPath);
+  app.log.info({ dbPath: config.dbPath }, 'database ready');
+  // Runs on app.close(), after in-flight requests have finished.
+  app.addHook('onClose', () => {
+    db.$client.close();
+  });
 
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     app.log.info({ signal }, 'shutting down');

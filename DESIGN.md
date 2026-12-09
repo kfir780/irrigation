@@ -179,6 +179,8 @@ events      id, tap_id?, type (opened|closed|skipped|rejected),
 - Main tap is not in `taps`; only the firmware knows it.
 - The `tapId` → relay channel mapping lives only in the firmware config, not in the DB.
 - The first migration seeds 6 taps, ids 1 to 6, named "Tap 1" to "Tap 6"; rename them with `PATCH /taps/{id}`.
+- The first migration also inserts the `system` row as **inactive**: a new installation opens nothing until someone activates it. Later restarts keep the saved value.
+- `events.schedule_id` is not a foreign key, so history survives deleting a schedule. Schedule ids are never reused.
 - Partial unique index on `(schedule_id, occurrence_date)` where `type IN ('opened', 'skipped')`: the DB guarantees one run per occurrence. Other events of a scheduled run (e.g. `closed`) may carry the same keys.
 - A tap closing without a pending close command (state diff) is logged as `closed / timeout`.
 
@@ -254,7 +256,7 @@ irrigation/
 
 ## 11. Operations
 
-- Daily backup of the SQLite file off the Pi.
+- Daily backup of the SQLite file off the Pi. Use SQLite's backup (`.backup` or `VACUUM INTO`), not a plain file copy: in WAL mode recent changes may still be in the `-wal` file.
 - Pi power supply: use a solid 5V/3A adapter; undervoltage causes random reboots.
 - Before cutover: label the old computer's wiring and keep it as a fallback; check each valve's manual override.
 
