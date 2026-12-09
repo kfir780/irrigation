@@ -42,5 +42,9 @@ pnpm dev                  # backend + web in watch mode
 | `pnpm format:check`     | Prettier (check only, no writes)               |
 | `pnpm build`            | build all workspaces (contract first)          |
 
+After changing the Drizzle schema, add a migration with
+`pnpm --filter @irrigation/backend db:generate --name <name>`. The backend applies pending
+migrations at startup.
+
 Workspaces import `@irrigation/contract` through its `source` export condition, so dev and
 tests use its TypeScript sources directly; production builds use its compiled `dist`.

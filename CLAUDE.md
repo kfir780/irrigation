@@ -27,6 +27,7 @@ apps/backend   apps/web   apps/simulator   packages/contract   firmware/
 - `pnpm lint` / `pnpm typecheck` / `pnpm format` / `pnpm format:check`
 - `pnpm build`: build all workspaces
 - `pnpm dev`: run backend + web locally
+- `pnpm --filter @irrigation/backend db:generate --name <name>`: add a migration after changing the Drizzle schema
 - `pnpm --filter <name> <script>`: run a script in one workspace
 
 (Keep this list in sync with the real scripts in package.json.)
