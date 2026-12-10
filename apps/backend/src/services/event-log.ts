@@ -1,8 +1,8 @@
 import type { TapId } from '@irrigation/contract';
 import type { Clock } from '../clock.js';
 import type { DeviceListener, RejectedCommand } from '../device/gateway.js';
-import type { DeviceBoot, DeviceMirror } from '../device/mirror.js';
-import type { SentCommands } from '../device/sent-commands.js';
+import type { DeviceBoot, DeviceMirror, MirroredTap } from '../device/mirror.js';
+import type { ScheduleRun, SentCommands } from '../device/sent-commands.js';
 import type { Event, EventRepository } from '../repositories/events.js';
 import type { TapRepository } from '../repositories/taps.js';
 
@@ -42,19 +42,42 @@ export class EventLog implements DeviceListener {
     return { source: active === false ? 'system' : 'timeout' };
   }
 
-  private logOpened(tapId: TapId, { bootId }: DeviceBoot): void {
-    this.sent.confirm(tapId, 'open');
-    this.events.add({ tapId, type: 'opened', source: 'manual', bootId }, this.clock.now());
+  private addOpened(tapId: TapId, { bootId }: DeviceBoot, run?: ScheduleRun): void {
+    const source = run ? 'schedule' : 'manual';
+    this.events.add({ tapId, type: 'opened', source, ...run, bootId }, this.clock.now());
+  }
+
+  /** An occurrence has only one `opened` event, also if its open was sent twice. */
+  private notLogged(run: ScheduleRun | undefined): ScheduleRun | undefined {
+    if (!run || this.events.findHandled(run.scheduleId, run.occurrenceDate)) return undefined;
+    return run;
+  }
+
+  /**
+   * `last` is the tap's last saved event. A schedule that takes over a tap that is already
+   * open also gets an `opened` event: from then on, the tap runs from that schedule.
+   */
+  private logOpen({ tapId, endsAt }: MirroredTap, last: Event | undefined, boot: DeviceBoot): void {
+    if (last?.type !== 'opened') {
+      this.addOpened(tapId, boot, this.notLogged(this.sent.confirm(tapId, 'open')?.run));
+    }
+    if (!endsAt) return;
+    for (const { run } of this.sent.confirmOpenUntil(tapId, endsAt)) {
+      const started = this.notLogged(run);
+      if (started) this.addOpened(tapId, boot, started);
+    }
   }
 
   stateReported(): void {
     const { active, taps, boot } = this.mirror.snapshot();
     if (!boot) return; // Not a fresh state.
+    this.sent.dropSentBefore(boot.at);
 
-    for (const { tapId, open, endsAt } of taps) {
+    for (const tap of taps) {
+      const { tapId, open, endsAt } = tap;
       if (!this.taps.find(tapId)) continue; // Events can only refer to a known tap.
       const last = this.events.findLastChange(tapId);
-      if (open && last?.type !== 'opened') this.logOpened(tapId, boot);
+      if (open) this.logOpen(tap, last, boot);
       if (!open && last?.type === 'opened') {
         // Belongs to the same schedule occurrence as the open, if there is one.
         const { scheduleId, occurrenceDate } = last;
@@ -71,8 +94,9 @@ export class EventLog implements DeviceListener {
   }
 
   /** Without a tap it is not one of our recent commands, so there is nothing to tell. */
-  commandRejected({ tapId, reason }: RejectedCommand): void {
+  commandRejected({ tapId, reason, run }: RejectedCommand): void {
     if (tapId === undefined) return;
-    this.events.add({ tapId, type: 'rejected', source: 'manual', reason }, this.clock.now());
+    const source = run ? 'schedule' : 'manual';
+    this.events.add({ tapId, type: 'rejected', source, ...run, reason }, this.clock.now());
   }
 }

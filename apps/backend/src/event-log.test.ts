@@ -289,6 +289,72 @@ describe('quick commands in a row', () => {
   });
 });
 
+describe('opens from a schedule', () => {
+  const run = { scheduleId: 7, occurrenceDate: '2026-12-10' };
+  const openFromSchedule = (durationSec: number) => api.gateway.sendOpen(1, durationSec, run);
+
+  it('are logged with their occurrence, when the device reports them', () => {
+    openFromSchedule(600);
+    report({});
+    expect(lines()).toEqual([]);
+    report({ 1: 600 });
+    expect(history()).toMatchObject([
+      { tapId: 1, type: 'opened', source: 'schedule', ...run, bootId: '00000001' },
+    ]);
+  });
+
+  it('are logged when they extend a manual run, which then belongs to the schedule', async () => {
+    await send('open', 1, 300);
+    report({ 1: 300 });
+    openFromSchedule(600);
+    report({ 1: 299 }); // Sent by the device before it got the open.
+    expect(lines()).toEqual(['1 opened manual']);
+    report({ 1: 600 });
+    report({ 1: 570 });
+    wait(570_000);
+    report({});
+    expect(lines()).toEqual(['1 opened manual', '1 opened schedule', '1 closed timeout']);
+    expect(history().at(-1)).toMatchObject(run);
+  });
+
+  it('are logged after the manual open, if both were sent before a report', async () => {
+    await send('open', 1, 300);
+    openFromSchedule(600);
+    report({ 1: 300 });
+    report({ 1: 600 });
+    expect(lines()).toEqual(['1 opened manual', '1 opened schedule']);
+  });
+
+  it('are logged once if they were sent twice', () => {
+    openFromSchedule(600);
+    wait(15_000);
+    openFromSchedule(585);
+    report({ 1: 600 });
+    report({ 1: 585 });
+    expect(lines()).toEqual(['1 opened schedule']);
+  });
+
+  it('do not label a later manual open', async () => {
+    openFromSchedule(60);
+    report({ 1: 60 });
+    openFromSchedule(90);
+    wait(10_000);
+    reboot('WATCHDOG'); // So it never got the second open.
+    report({});
+    await send('open', 1, 120);
+    report({ 1: 120 });
+    expect(lines()).toEqual(['1 opened schedule', '1 closed boot', '1 opened manual']);
+  });
+
+  it('are logged with their occurrence if the device rejects them', () => {
+    const commandId = openFromSchedule(600);
+    api.transport.receive(TOPICS.eventRejected, { commandId, reason: 'SYSTEM_INACTIVE' });
+    expect(history()).toMatchObject([
+      { tapId: 1, type: 'rejected', source: 'schedule', ...run, reason: 'SYSTEM_INACTIVE' },
+    ]);
+  });
+});
+
 it('keeps the schedule occurrence of the open on its close', () => {
   const run = { tapId: 1, scheduleId: 7, occurrenceDate: '2026-12-10' };
   new EventRepository(api.db).add({ ...run, type: 'opened', source: 'schedule' }, now);

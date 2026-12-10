@@ -14,7 +14,7 @@ import {
 import type { FastifyBaseLogger } from 'fastify';
 import type { SystemRepository } from '../repositories/system.js';
 import type { DeviceMirror } from './mirror.js';
-import type { SentCommands } from './sent-commands.js';
+import type { ScheduleRun, SentCommands } from './sent-commands.js';
 import type { Transport } from './transport.js';
 
 /** The topics the backend listens to (ESP32 → Pi, DESIGN.md §4). */
@@ -23,6 +23,8 @@ const DEVICE_TOPICS: readonly TopicSpec[] = [TOPICS.state, TOPICS.status, TOPICS
 export interface RejectedCommand extends CommandRejection {
   /** Undefined if it is not a recent command of ours. */
   readonly tapId: TapId | undefined;
+  /** Undefined for a manual command. */
+  readonly run: ScheduleRun | undefined;
 }
 
 /** Hears about the device's messages, after the mirror is updated. */
@@ -70,9 +72,9 @@ export class DeviceGateway {
     return sent ? command.commandId : undefined;
   }
 
-  private publishTapCommand(command: TapCommand): CommandId | undefined {
+  private publishTapCommand(command: TapCommand, run?: ScheduleRun): CommandId | undefined {
     const commandId = this.publishCommand(TOPICS.cmdTap, command);
-    if (commandId !== undefined) this.sent.add(commandId, command.action, command.tapId);
+    if (commandId !== undefined) this.sent.add(command, run);
     return commandId;
   }
 
@@ -120,7 +122,8 @@ export class DeviceGateway {
       case TOPICS.eventRejected.topic: {
         const { data } = commandRejectionSchema.safeParse(payload);
         if (!data) return false;
-        const rejected = { ...data, tapId: this.sent.reject(data.commandId) };
+        const sent = this.sent.reject(data.commandId);
+        const rejected = { ...data, tapId: sent?.tapId, run: sent?.run };
         this.log.warn(rejected, 'command rejected by the device');
         this.notify((listener) => listener.commandRejected?.(rejected));
         return true;
@@ -134,10 +137,13 @@ export class DeviceGateway {
     this.listeners.push(listener);
   }
 
-  /** Sets the tap's time left to durationSec, also if that is shorter than now. */
-  sendOpen(tapId: TapId, durationSec: number): CommandId | undefined {
+  /**
+   * Sets the tap's time left to durationSec, also if that is shorter than now. Use
+   * TapOpener, which prevents that.
+   */
+  sendOpen(tapId: TapId, durationSec: number, run?: ScheduleRun): CommandId | undefined {
     const commandId = this.newCommandId();
-    return this.publishTapCommand({ commandId, action: 'open', tapId, durationSec });
+    return this.publishTapCommand({ commandId, action: 'open', tapId, durationSec }, run);
   }
 
   sendClose(tapId: TapId): CommandId | undefined {

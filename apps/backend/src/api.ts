@@ -15,6 +15,7 @@ import { CommandService } from './services/commands.js';
 import { EventLog } from './services/event-log.js';
 import { LiveUpdates } from './services/live.js';
 import { ScheduleService } from './services/schedules.js';
+import { TapOpener } from './services/tap-opener.js';
 import { TapService } from './services/taps.js';
 
 export interface ApiDeps {
@@ -31,12 +32,13 @@ export function registerApi(app: App, { db, clock, mirror, gateway }: ApiDeps): 
   const system = new SystemRepository(db);
   const events = new EventRepository(db);
 
+  const opener = new TapOpener(events, mirror, gateway, clock);
   const live = new LiveUpdates(taps, system, events, mirror);
   gateway.addListener(new EventLog(taps, events, mirror, gateway.sent, clock));
   gateway.addListener(live);
 
   registerTapRoutes(app, new TapService(taps, live));
   registerScheduleRoutes(app, new ScheduleService(taps, schedules, clock));
-  registerCommandRoutes(app, new CommandService(taps, system, events, mirror, gateway, clock));
+  registerCommandRoutes(app, new CommandService(taps, system, mirror, gateway, opener));
   registerLiveRoutes(app, live);
 }

@@ -1,16 +1,10 @@
-import {
-  COMMAND_MAX_DURATION_SEC,
-  ERROR_CODES,
-  type CommandId,
-  type TapId,
-} from '@irrigation/contract';
-import type { Clock } from '../clock.js';
+import { ERROR_CODES, type CommandId, type TapId } from '@irrigation/contract';
 import type { DeviceGateway } from '../device/gateway.js';
-import type { DeviceMirror, MirroredTap } from '../device/mirror.js';
+import type { DeviceMirror } from '../device/mirror.js';
 import { AppError } from '../errors.js';
-import type { EventRepository } from '../repositories/events.js';
 import type { SystemRepository } from '../repositories/system.js';
 import type { TapRepository } from '../repositories/taps.js';
+import type { TapOpener } from './tap-opener.js';
 import { unknownTap } from './taps.js';
 
 function deviceOffline(message = 'The irrigation device is offline'): AppError {
@@ -25,10 +19,9 @@ export class CommandService {
   constructor(
     private readonly taps: TapRepository,
     private readonly system: SystemRepository,
-    private readonly events: EventRepository,
     private readonly mirror: DeviceMirror,
     private readonly gateway: DeviceGateway,
-    private readonly clock: Clock,
+    private readonly opener: TapOpener,
   ) {}
 
   private requireTap(tapId: TapId): void {
@@ -44,13 +37,6 @@ export class CommandService {
     return commandId;
   }
 
-  /** An open replaces the time left on the device, so never send less than what is left. */
-  private extendedDuration({ endsAt }: MirroredTap, durationSec: number): number {
-    if (!endsAt) throw deviceOffline('The irrigation device has not reported its time left yet');
-    const leftSec = Math.ceil((endsAt.getTime() - this.clock.now().getTime()) / 1000);
-    return Math.min(Math.max(durationSec, leftSec), COMMAND_MAX_DURATION_SEC);
-  }
-
   open(tapId: TapId, durationSec: number): CommandId {
     this.requireTap(tapId);
     this.requireOnline();
@@ -58,18 +44,18 @@ export class CommandService {
       throw new AppError(409, ERROR_CODES.SYSTEM_INACTIVE, 'The system is inactive');
     }
 
-    const tap = this.mirror.snapshot().taps.find((reported) => reported.tapId === tapId);
-    if (!tap?.open) return this.requireSent(this.gateway.sendOpen(tapId, durationSec));
-
-    // The event log knows who opened the tap, also after a backend restart.
-    if (this.events.findLastOpened(tapId)?.source === 'schedule') {
+    const tap = this.opener.expected(tapId);
+    if (tap.fromSchedule) {
       throw new AppError(
         409,
         ERROR_CODES.TAP_RUNNING_FROM_SCHEDULE,
         `Tap ${String(tapId)} is running from a schedule`,
       );
     }
-    return this.requireSent(this.gateway.sendOpen(tapId, this.extendedDuration(tap, durationSec)));
+    if (tap.open && !tap.endsAt) {
+      throw deviceOffline('The irrigation device has not reported its time left yet');
+    }
+    return this.requireSent(this.opener.open(tapId, durationSec));
   }
 
   /** Allowed in any mode and for a tap that is already closed: closing is always safe. */
