@@ -30,6 +30,9 @@ cp .env.example .env      # then fill in values
 pnpm dev                  # backend + web in watch mode
 ```
 
+To run the simulator (a fake ESP32), set the `MQTT_*` values in `.env`, start an MQTT broker,
+and run `pnpm --filter @irrigation/simulator dev`.
+
 ## Scripts
 
 | Command                 | What it does                                   |

@@ -1,0 +1,92 @@
+import { TOPICS, type TopicSpec } from '@irrigation/contract';
+import { connect, type MqttClient } from 'mqtt';
+import type { Config } from './config.js';
+import type { SimulatedDevice } from './device.js';
+import { COMMAND_TOPICS, DeviceMessages, OFFLINE, type Log } from './messages.js';
+
+const TICK_MS = 200;
+
+/** Connects the device to the broker and keeps it running. Reconnects by itself. */
+export class DeviceConnection {
+  private readonly client: MqttClient;
+  private readonly messages: DeviceMessages;
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(
+    config: Config,
+    device: SimulatedDevice,
+    private readonly log: Log,
+  ) {
+    this.client = connect(config.mqttUrl, {
+      manualConnect: true, // Connects in start().
+      username: config.mqttUsername,
+      password: config.mqttPassword,
+      // A clean session: the broker must not queue commands while the device is
+      // offline and deliver an old `open` when it returns (DESIGN.md §4).
+      clean: true,
+      resubscribe: false, // Done in subscribe(), on every connect.
+      keepalive: 15,
+      will: {
+        topic: TOPICS.status.topic,
+        payload: Buffer.from(JSON.stringify(OFFLINE)),
+        qos: TOPICS.status.qos,
+        retain: TOPICS.status.retain,
+      },
+    });
+    this.messages = new DeviceMessages(
+      device,
+      (spec, payload) => {
+        this.publish(spec, payload);
+      },
+      log,
+    );
+  }
+
+  private publish({ topic, qos, retain }: TopicSpec, payload: object): void {
+    // Not queued while offline: announce() sends the current state on reconnect.
+    if (!this.client.connected) return;
+    this.log('publish', { topic, payload });
+    this.client.publish(topic, JSON.stringify(payload), { qos, retain }, (error) => {
+      if (error) this.log('publish failed', { topic, error: error.message });
+    });
+  }
+
+  private subscribe(): void {
+    const topics = COMMAND_TOPICS.map(({ topic }) => topic);
+    this.client.subscribe(topics, { qos: 1 }, (error) => {
+      if (error) this.log('subscribe failed', { error: error.message });
+      else this.messages.announce();
+    });
+  }
+
+  start(): void {
+    this.client.on('connect', () => {
+      this.log('connected');
+      this.subscribe();
+    });
+    this.client.on('message', (topic, payload) => {
+      this.messages.receive(topic, payload.toString());
+    });
+    this.client.on('close', () => {
+      this.log('disconnected');
+    });
+    this.client.on('error', (error) => {
+      this.log('connection error', { error: error.message });
+    });
+    this.client.connect();
+
+    this.timer = setInterval(() => {
+      this.messages.tick();
+    }, TICK_MS);
+  }
+
+  /** A clean disconnect does not trigger the Last Will, so it says goodbye first. */
+  async stop(): Promise<void> {
+    clearInterval(this.timer);
+    if (this.client.connected) {
+      const { topic, qos, retain } = TOPICS.status;
+      await this.client.publishAsync(topic, JSON.stringify(OFFLINE), { qos, retain });
+    }
+    await this.client.endAsync();
+  }
+}
