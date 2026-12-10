@@ -20,7 +20,7 @@ export const SCHEDULE_MIN_DURATION_SEC = SECONDS_PER_MINUTE;
 export const SCHEDULE_MAX_DURATION_SEC = 3 * 60 * 60;
 
 /**
- * Largest durationSec the backend ever sends in `irrigation/cmd/open`.
+ * Largest durationSec the backend ever sends in an open (`irrigation/cmd/tap`).
  * The firmware's own limit must be at least this value, and must be updated
  * whenever either max above is raised (DESIGN.md §3).
  */
@@ -44,8 +44,7 @@ export interface TopicSpec {
  * commands and events are never retained; current or desired truth is.
  */
 export const TOPICS = {
-  cmdOpen: { topic: 'irrigation/cmd/open', qos: 1, retain: false },
-  cmdClose: { topic: 'irrigation/cmd/close', qos: 1, retain: false },
+  cmdTap: { topic: 'irrigation/cmd/tap', qos: 1, retain: false },
   cmdActive: { topic: 'irrigation/cmd/active', qos: 1, retain: true },
   cmdReport: { topic: 'irrigation/cmd/report', qos: 1, retain: false },
   state: { topic: 'irrigation/state', qos: 1, retain: true },

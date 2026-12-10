@@ -1,11 +1,9 @@
-import type { CommandId, TapId } from '@irrigation/contract';
+import type { CommandId, TapCommand, TapId } from '@irrigation/contract';
 import type { Clock } from '../clock.js';
-
-export type TapCommandType = 'open' | 'close';
 
 interface SentCommand {
   readonly commandId: CommandId;
-  readonly type: TapCommandType;
+  readonly action: TapCommand['action'];
   readonly tapId: TapId;
   readonly sentAt: number;
 }
@@ -27,18 +25,18 @@ export class SentCommands {
     this.commands = this.commands.filter(({ sentAt }) => sentAt >= oldest);
   }
 
-  add(commandId: CommandId, type: TapCommandType, tapId: TapId): void {
+  add(commandId: CommandId, action: TapCommand['action'], tapId: TapId): void {
     this.dropExpired();
-    this.commands.push({ commandId, type, tapId, sentAt: this.clock.now().getTime() });
+    this.commands.push({ commandId, action, tapId, sentAt: this.clock.now().getTime() });
   }
 
   /**
-   * The device did this to the tap. Returns whether we asked for it. Commands run in
-   * order, so the tap's earlier commands are answered too.
+   * The device did this to the tap. Returns whether we asked for it. Commands arrive
+   * in order (one topic), so the tap's earlier commands are answered too.
    */
-  confirm(tapId: TapId, type: TapCommandType): boolean {
+  confirm(tapId: TapId, action: TapCommand['action']): boolean {
     this.dropExpired();
-    const index = this.commands.findIndex((sent) => sent.tapId === tapId && sent.type === type);
+    const index = this.commands.findIndex((sent) => sent.tapId === tapId && sent.action === action);
     if (index === -1) return false;
     this.commands = this.commands.filter((sent, i) => sent.tapId !== tapId || i > index);
     return true;

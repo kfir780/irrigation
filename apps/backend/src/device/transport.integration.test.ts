@@ -52,13 +52,13 @@ afterEach(async () => {
 
 it('never sends a command later: not from before connecting, nor again after a reconnect', async () => {
   const handlers = { connected: vi.fn(), disconnected: vi.fn(), message: vi.fn() };
-  expect(transport.publish(TOPICS.cmdOpen, { n: 'early' })).toBe(false);
+  expect(transport.publish(TOPICS.cmdTap, { n: 'early' })).toBe(false);
 
   transport.start([TOPICS.status], handlers);
   await vi.waitFor(() => {
     expect(handlers.connected).toHaveBeenCalledTimes(1);
   });
-  expect(transport.publish(TOPICS.cmdOpen, { n: 'unconfirmed' })).toBe(true);
+  expect(transport.publish(TOPICS.cmdTap, { n: 'unconfirmed' })).toBe(true);
   await vi.waitFor(() => {
     expect(published).toHaveLength(1);
   });
@@ -70,7 +70,7 @@ it('never sends a command later: not from before connecting, nor again after a r
   expect(handlers.disconnected).toHaveBeenCalledTimes(1);
 
   // A resent command would arrive before this one.
-  expect(transport.publish(TOPICS.cmdOpen, { n: 'new' })).toBe(true);
+  expect(transport.publish(TOPICS.cmdTap, { n: 'new' })).toBe(true);
   await vi.waitFor(() => {
     expect(published.some((packet) => packet.includes('new'))).toBe(true);
   });

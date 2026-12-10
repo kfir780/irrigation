@@ -4,18 +4,25 @@ import { COMMAND_MAX_DURATION_SEC } from './constants.js';
 
 // Pi → ESP32 (DESIGN.md §4)
 
-/** `irrigation/cmd/open`: sets the tap's remaining time to durationSec (replace). */
+/** Sets the tap's remaining time to durationSec (replace). Every open has a duration. */
 export const openCommandSchema = z.object({
   commandId: commandIdSchema,
+  action: z.literal('open'),
   tapId: tapIdSchema,
   durationSec: z.number().int().min(1).max(COMMAND_MAX_DURATION_SEC),
 });
 
-/** `irrigation/cmd/close` */
 export const closeCommandSchema = z.object({
   commandId: commandIdSchema,
+  action: z.literal('close'),
   tapId: tapIdSchema,
 });
+
+/** `irrigation/cmd/tap`: one topic for both, so they arrive in the order they were sent. */
+export const tapCommandSchema = z.discriminatedUnion('action', [
+  openCommandSchema,
+  closeCommandSchema,
+]);
 
 /** `irrigation/cmd/active` (retained: the desired mode). */
 export const activeCommandSchema = z.object({
@@ -83,6 +90,7 @@ export const commandRejectionSchema = z.object({
 
 export type OpenCommand = z.infer<typeof openCommandSchema>;
 export type CloseCommand = z.infer<typeof closeCommandSchema>;
+export type TapCommand = z.infer<typeof tapCommandSchema>;
 export type ActiveCommand = z.infer<typeof activeCommandSchema>;
 export type ReportCommand = z.infer<typeof reportCommandSchema>;
 export type DeviceTapState = z.infer<typeof deviceTapStateSchema>;

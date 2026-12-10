@@ -52,8 +52,7 @@ const state = (active: boolean, ...taps: object[]) => ({
 
 it('subscribes to the command topics', () => {
   expect(COMMAND_TOPICS.map(({ topic }) => topic)).toEqual([
-    'irrigation/cmd/open',
-    'irrigation/cmd/close',
+    'irrigation/cmd/tap',
     'irrigation/cmd/active',
     'irrigation/cmd/report',
   ]);
@@ -71,8 +70,8 @@ it('announces its state and that it is online', () => {
 
 describe('commands', () => {
   it('publishes the full state after open and close', () => {
-    send(TOPICS.cmdOpen, { commandId, tapId: 2, durationSec: 60 });
-    send(TOPICS.cmdClose, { commandId, tapId: 2 });
+    send(TOPICS.cmdTap, { commandId, action: 'open', tapId: 2, durationSec: 60 });
+    send(TOPICS.cmdTap, { commandId, action: 'close', tapId: 2 });
     expect(published).toEqual([
       state(true, { tapId: 1, open: false }, { tapId: 2, open: true, remainingSec: 60 }),
       state(true, { tapId: 1, open: false }, { tapId: 2, open: false }),
@@ -85,7 +84,7 @@ describe('commands', () => {
   });
 
   it('publishes nothing when nothing changed', () => {
-    send(TOPICS.cmdClose, { commandId, tapId: 1 });
+    send(TOPICS.cmdTap, { commandId, action: 'close', tapId: 1 });
     send(TOPICS.cmdActive, { commandId, active: true });
     expect(published).toEqual([]);
   });
@@ -94,19 +93,28 @@ describe('commands', () => {
     ['UNKNOWN_TAP', { tapId: 7, durationSec: 60 }],
     ['DURATION_TOO_LONG', { tapId: 1, durationSec: COMMAND_MAX_DURATION_SEC + 1 }],
   ])('publishes only the rejection for %s', (reason, command) => {
-    send(TOPICS.cmdOpen, { commandId, ...command });
+    send(TOPICS.cmdTap, { commandId, action: 'open', ...command });
     expect(published).toEqual([{ spec: TOPICS.eventRejected, payload: { commandId, reason } }]);
     expect(commandRejectionSchema.safeParse(published[0]?.payload).success).toBe(true);
   });
 
   it.each([
-    ['text that is not JSON', TOPICS.cmdOpen.topic, 'open!'],
+    ['text that is not JSON', TOPICS.cmdTap.topic, 'open!'],
     ['an empty message', TOPICS.cmdActive.topic, ''],
-    ['an open without a duration', TOPICS.cmdOpen.topic, JSON.stringify({ commandId, tapId: 1 })],
+    [
+      'an open without a duration',
+      TOPICS.cmdTap.topic,
+      JSON.stringify({ commandId, action: 'open', tapId: 1 }),
+    ],
     [
       'an open for 0 seconds',
-      TOPICS.cmdOpen.topic,
-      JSON.stringify({ commandId, tapId: 1, durationSec: 0 }),
+      TOPICS.cmdTap.topic,
+      JSON.stringify({ commandId, action: 'open', tapId: 1, durationSec: 0 }),
+    ],
+    [
+      'a tap command without an action',
+      TOPICS.cmdTap.topic,
+      JSON.stringify({ commandId, tapId: 1, durationSec: 60 }),
     ],
     ['a report without a commandId', TOPICS.cmdReport.topic, '{}'],
     ['another topic', 'irrigation/other', JSON.stringify({ commandId, tapId: 1 })],
@@ -119,7 +127,7 @@ describe('commands', () => {
 
 describe('reports', () => {
   it('answers a report command at once with the current time left', () => {
-    send(TOPICS.cmdOpen, { commandId, tapId: 1, durationSec: 600 });
+    send(TOPICS.cmdTap, { commandId, action: 'open', tapId: 1, durationSec: 600 });
     published = [];
     now = 10_000;
     send(TOPICS.cmdReport, { commandId });
@@ -138,7 +146,7 @@ describe('reports', () => {
   });
 
   it('publishes the state every 30 seconds while a tap is open', () => {
-    send(TOPICS.cmdOpen, { commandId, tapId: 1, durationSec: 600 });
+    send(TOPICS.cmdTap, { commandId, action: 'open', tapId: 1, durationSec: 600 });
     published = [];
     for (now = 0; now <= 60_000; now += 200) messages.tick();
     expect(published).toEqual([
@@ -148,7 +156,7 @@ describe('reports', () => {
   });
 
   it('counts the 30 seconds from the last state it published', () => {
-    send(TOPICS.cmdOpen, { commandId, tapId: 1, durationSec: 600 });
+    send(TOPICS.cmdTap, { commandId, action: 'open', tapId: 1, durationSec: 600 });
     now = 20_000;
     send(TOPICS.cmdReport, { commandId });
     published = [];
@@ -168,7 +176,7 @@ describe('reports', () => {
 });
 
 it('publishes the state when a tap closes by itself, and only then', () => {
-  send(TOPICS.cmdOpen, { commandId, tapId: 1, durationSec: 60 });
+  send(TOPICS.cmdTap, { commandId, action: 'open', tapId: 1, durationSec: 60 });
   now = 59_000;
   messages.tick(); // The regular report: still open.
   published = [];

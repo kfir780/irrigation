@@ -4,11 +4,10 @@ import {
   deviceStatusSchema,
   TOPICS,
   type ActiveCommand,
-  type CloseCommand,
   type CommandId,
   type CommandRejection,
-  type OpenCommand,
   type ReportCommand,
+  type TapCommand,
   type TapId,
   type TopicSpec,
 } from '@irrigation/contract';
@@ -71,6 +70,12 @@ export class DeviceGateway {
     return sent ? command.commandId : undefined;
   }
 
+  private publishTapCommand(command: TapCommand): CommandId | undefined {
+    const commandId = this.publishCommand(TOPICS.cmdTap, command);
+    if (commandId !== undefined) this.sent.add(commandId, command.action, command.tapId);
+    return commandId;
+  }
+
   /** The retained state has an outdated remainingSec, so ask for a fresh one (DESIGN.md §4). */
   private requestReport(): void {
     const command: ReportCommand = { commandId: this.newCommandId() };
@@ -131,17 +136,12 @@ export class DeviceGateway {
 
   /** Sets the tap's time left to durationSec, also if that is shorter than now. */
   sendOpen(tapId: TapId, durationSec: number): CommandId | undefined {
-    const command: OpenCommand = { commandId: this.newCommandId(), tapId, durationSec };
-    const commandId = this.publishCommand(TOPICS.cmdOpen, command);
-    if (commandId !== undefined) this.sent.add(commandId, 'open', tapId);
-    return commandId;
+    const commandId = this.newCommandId();
+    return this.publishTapCommand({ commandId, action: 'open', tapId, durationSec });
   }
 
   sendClose(tapId: TapId): CommandId | undefined {
-    const command: CloseCommand = { commandId: this.newCommandId(), tapId };
-    const commandId = this.publishCommand(TOPICS.cmdClose, command);
-    if (commandId !== undefined) this.sent.add(commandId, 'close', tapId);
-    return commandId;
+    return this.publishTapCommand({ commandId: this.newCommandId(), action: 'close', tapId });
   }
 
   /** The saved mode, retained. Also sent on every connect, to correct a broker that lost it. */
