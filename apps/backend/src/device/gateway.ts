@@ -4,8 +4,11 @@ import {
   deviceStatusSchema,
   TOPICS,
   type ActiveCommand,
+  type CloseCommand,
   type CommandId,
+  type OpenCommand,
   type ReportCommand,
+  type TapId,
   type TopicSpec,
 } from '@irrigation/contract';
 import type { FastifyBaseLogger } from 'fastify';
@@ -34,20 +37,16 @@ export class DeviceGateway {
     private readonly log: FastifyBaseLogger,
   ) {}
 
-  private publishCommand(spec: TopicSpec, command: { readonly commandId: CommandId }): void {
+  /** Returns the command's id, or undefined if it was not sent. */
+  private publishCommand(
+    spec: TopicSpec,
+    command: { readonly commandId: CommandId },
+  ): CommandId | undefined {
     const sent = this.transport.publish(spec, command);
     const fields = { topic: spec.topic, ...command };
     if (sent) this.log.info(fields, 'command published');
     else this.log.warn(fields, 'command not published: no broker');
-  }
-
-  /** The saved mode, retained, so a broker that lost it is corrected (DESIGN.md §4). */
-  private publishActive(): void {
-    const command: ActiveCommand = {
-      commandId: this.newCommandId(),
-      active: this.system.isActive(),
-    };
-    this.publishCommand(TOPICS.cmdActive, command);
+    return sent ? command.commandId : undefined;
   }
 
   /** The retained state has an outdated remainingSec, so ask for a fresh one (DESIGN.md §4). */
@@ -84,10 +83,30 @@ export class DeviceGateway {
     }
   }
 
+  /** Sets the tap's time left to durationSec, also if that is shorter than now. */
+  sendOpen(tapId: TapId, durationSec: number): CommandId | undefined {
+    const command: OpenCommand = { commandId: this.newCommandId(), tapId, durationSec };
+    return this.publishCommand(TOPICS.cmdOpen, command);
+  }
+
+  sendClose(tapId: TapId): CommandId | undefined {
+    const command: CloseCommand = { commandId: this.newCommandId(), tapId };
+    return this.publishCommand(TOPICS.cmdClose, command);
+  }
+
+  /** The saved mode, retained. Also sent on every connect, to correct a broker that lost it. */
+  sendActive(): CommandId | undefined {
+    const command: ActiveCommand = {
+      commandId: this.newCommandId(),
+      active: this.system.isActive(),
+    };
+    return this.publishCommand(TOPICS.cmdActive, command);
+  }
+
   start(): void {
     this.transport.start(DEVICE_TOPICS, {
       connected: () => {
-        this.publishActive();
+        this.sendActive();
         this.requestReport();
       },
       disconnected: () => {

@@ -9,9 +9,8 @@ import {
   type ScheduleInput,
 } from '@irrigation/contract';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { registerApi } from './api.js';
-import { type App, buildApp } from './app.js';
-import { type Database, IN_MEMORY, openDatabase } from './db/database.js';
+import type { App } from './app.js';
+import { buildTestApi } from './testing/test-api.js';
 
 const T1 = '2026-12-09T04:00:00.000Z';
 const T2 = '2026-12-09T05:30:00.000Z';
@@ -24,17 +23,13 @@ const input: ScheduleInput = {
 };
 
 let now: string;
-let db: Database;
 let app: App;
 beforeEach(() => {
   now = T1;
-  db = openDatabase(IN_MEMORY);
-  app = buildApp({ logger: false });
-  registerApi(app, { db, clock: { now: () => new Date(now) } });
+  app = buildTestApi({ now: () => new Date(now) }).app;
 });
 afterEach(async () => {
   await app.close();
-  db.$client.close();
 });
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

@@ -1,30 +1,13 @@
-import { activeCommandSchema, TOPICS, type TopicSpec } from '@irrigation/contract';
+import { activeCommandSchema, TOPICS } from '@irrigation/contract';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Database, IN_MEMORY, openDatabase } from '../db/database.js';
 import { SystemRepository } from '../repositories/system.js';
+import { FakeTransport } from '../testing/fake-transport.js';
 import { DeviceGateway } from './gateway.js';
 import { DeviceMirror } from './mirror.js';
-import type { Transport, TransportHandlers } from './transport.js';
 
 const commandId = '3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00';
-
-class FakeTransport implements Transport {
-  online = true;
-  topics: readonly TopicSpec[] = [];
-  handlers: TransportHandlers | undefined;
-  readonly published: { spec: TopicSpec; payload: object }[] = [];
-
-  start(topics: readonly TopicSpec[], handlers: TransportHandlers): void {
-    this.topics = topics;
-    this.handlers = handlers;
-  }
-
-  publish(spec: TopicSpec, payload: object): boolean {
-    if (this.online) this.published.push({ spec, payload });
-    return this.online;
-  }
-}
 
 let db: Database;
 let system: SystemRepository;
@@ -49,8 +32,9 @@ afterEach(() => {
   db.$client.close();
 });
 
-const receive = (spec: TopicSpec, payload: object, retained = false) =>
-  transport.handlers?.message(spec.topic, JSON.stringify(payload), retained);
+const receive: FakeTransport['receive'] = (spec, payload, retained) => {
+  transport.receive(spec, payload, retained);
+};
 
 it('listens to state, status and rejections', () => {
   expect(transport.topics).toEqual([TOPICS.state, TOPICS.status, TOPICS.eventRejected]);

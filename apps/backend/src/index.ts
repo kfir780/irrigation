@@ -27,7 +27,7 @@ async function main(): Promise<void> {
     await transport.stop();
     db.$client.close();
   });
-  registerApi(app, { db, clock: systemClock });
+  registerApi(app, { db, clock: systemClock, mirror, gateway });
   // Does not wait for the broker: schedules can be edited without it.
   gateway.start();
 

@@ -1,0 +1,187 @@
+import {
+  closeCommandSchema,
+  commandAcceptedSchema,
+  errorResponseSchema,
+  MANUAL_MAX_DURATION_SEC,
+  openCommandSchema,
+  TOPICS,
+} from '@irrigation/contract';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { EventRepository } from './repositories/events.js';
+import { buildTestApi } from './testing/test-api.js';
+
+const NOW = new Date('2026-12-10T04:00:00.000Z');
+
+let now: Date;
+let api: ReturnType<typeof buildTestApi>;
+beforeEach(() => {
+  now = NOW;
+  api = buildTestApi({ now: () => now });
+  api.system.setActive(true);
+  reportTap1();
+  api.transport.receive(TOPICS.status, { online: true });
+});
+afterEach(async () => {
+  await api.app.close();
+});
+
+/** The device reports tap 1 open with this time left, or closed. */
+function reportTap1(remainingSec?: number, retained = false): void {
+  const tap = remainingSec === undefined ? { open: false } : { open: true, remainingSec };
+  const taps = [
+    { tapId: 1, ...tap },
+    { tapId: 2, open: false },
+  ];
+  api.transport.receive(TOPICS.state, { active: true, taps }, retained);
+}
+
+function logOpened(source: 'schedule' | 'manual'): void {
+  new EventRepository(api.db).add({ tapId: 1, type: 'opened', source }, now);
+}
+
+function call(method: 'POST' | 'PUT', url: string, payload?: object) {
+  return api.app.inject({ method, url, ...(payload === undefined ? {} : { payload }) });
+}
+const open = (durationSec: number, tapId = 1) =>
+  call('POST', `/taps/${String(tapId)}/open`, { durationSec });
+const close = (tapId = 1) => call('POST', `/taps/${String(tapId)}/close`);
+const setActive = (active: boolean) => call('PUT', '/system', { active });
+
+/** Expects 202 and returns the commandId. */
+async function accepted(response: ReturnType<typeof call>): Promise<string> {
+  const { statusCode, payload } = await response;
+  expect(statusCode).toBe(202);
+  return commandAcceptedSchema.parse(JSON.parse(payload)).commandId;
+}
+
+/** Expects this error, and that nothing was sent to the device. */
+async function refused(response: ReturnType<typeof call>, statusCode: number, code: string) {
+  const { statusCode: actual, payload } = await response;
+  expect([actual, errorResponseSchema.parse(JSON.parse(payload)).error]).toEqual([
+    statusCode,
+    code,
+  ]);
+  expect(api.transport.published).toEqual([]);
+}
+
+describe('POST /taps/{id}/open', () => {
+  it('sends the open and returns its commandId', async () => {
+    const commandId = await accepted(open(600));
+    const payload = { commandId, tapId: 1, durationSec: 600 };
+    expect(api.transport.published).toEqual([{ spec: TOPICS.cmdOpen, payload }]);
+    expect(openCommandSchema.parse(payload)).toEqual(payload);
+  });
+
+  it('opens a closed tap whose last run was from a schedule', async () => {
+    logOpened('schedule');
+    await accepted(open(600));
+    expect(api.transport.published).toHaveLength(1);
+  });
+
+  it.each([0, 1.5, MANUAL_MAX_DURATION_SEC + 1])('returns 400 for %d seconds', async (seconds) => {
+    await refused(open(seconds), 400, 'VALIDATION_ERROR');
+  });
+
+  it('returns 400 without a duration', async () => {
+    await refused(call('POST', '/taps/1/open', {}), 400, 'VALIDATION_ERROR');
+  });
+
+  it('returns 404 for an unknown tap', async () => {
+    await refused(open(600, 7), 404, 'UNKNOWN_TAP');
+  });
+
+  it('returns 409 while the system is inactive', async () => {
+    api.system.setActive(false);
+    await refused(open(600), 409, 'SYSTEM_INACTIVE');
+  });
+
+  it('returns 409 while the tap runs from a schedule', async () => {
+    logOpened('manual');
+    logOpened('schedule');
+    reportTap1(300);
+    await refused(open(600), 409, 'TAP_RUNNING_FROM_SCHEDULE');
+  });
+
+  describe('when the tap is already open manually', () => {
+    beforeEach(() => {
+      logOpened('schedule');
+      logOpened('manual');
+      reportTap1(600);
+      now = new Date(NOW.getTime() + 100_000); // 500 seconds left
+    });
+
+    it.each([
+      ['extends to a later end', 900, 900],
+      ['keeps the time left instead of shortening it', 60, 500],
+    ])('%s', async (_name, requested, sent) => {
+      await accepted(open(requested));
+      expect(api.transport.published).toMatchObject([{ payload: { durationSec: sent } }]);
+    });
+
+    it('returns 409 while the time left is unknown, since it might shorten it', async () => {
+      reportTap1(600, true);
+      await refused(open(60), 409, 'DEVICE_OFFLINE');
+    });
+  });
+});
+
+describe('POST /taps/{id}/close', () => {
+  it('sends the close and returns its commandId', async () => {
+    const commandId = await accepted(close());
+    const payload = { commandId, tapId: 1 };
+    expect(api.transport.published).toEqual([{ spec: TOPICS.cmdClose, payload }]);
+    expect(closeCommandSchema.parse(payload)).toEqual(payload);
+  });
+
+  it('works during a scheduled run and while inactive', async () => {
+    logOpened('schedule');
+    reportTap1(300);
+    await accepted(close());
+    api.system.setActive(false);
+    await accepted(close());
+  });
+
+  it('returns 404 for an unknown tap', async () => {
+    await refused(close(7), 404, 'UNKNOWN_TAP');
+  });
+});
+
+describe('PUT /system', () => {
+  it.each([true, false])('saves active: %s and sends it, retained', async (active) => {
+    api.system.setActive(!active);
+    const commandId = await accepted(setActive(active));
+    expect(api.system.isActive()).toBe(active);
+    expect(api.transport.published).toEqual([
+      { spec: TOPICS.cmdActive, payload: { commandId, active } },
+    ]);
+  });
+
+  it('returns 400 for an invalid body', async () => {
+    await refused(call('PUT', '/system', { active: 'yes' }), 400, 'VALIDATION_ERROR');
+  });
+});
+
+describe('while the device cannot be reached', () => {
+  const commands = [
+    ['open', () => open(600)],
+    ['close', () => close()],
+    ['system', () => setActive(false)],
+  ] as const;
+
+  it.each(commands)('%s returns 409 when the device is offline', async (_name, send) => {
+    api.transport.receive(TOPICS.status, { online: false });
+    await refused(send(), 409, 'DEVICE_OFFLINE');
+    expect(api.system.isActive()).toBe(true);
+  });
+
+  it.each(commands)('%s returns 409 when the broker is lost', async (_name, send) => {
+    api.transport.handlers?.disconnected();
+    await refused(send(), 409, 'DEVICE_OFFLINE');
+  });
+
+  it.each(commands)('%s returns 409 when sending fails', async (_name, send) => {
+    api.transport.online = false;
+    await refused(send(), 409, 'DEVICE_OFFLINE');
+    expect(api.system.isActive()).toBe(true);
+  });
+});
