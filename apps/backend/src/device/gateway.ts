@@ -6,6 +6,7 @@ import {
   type ActiveCommand,
   type CloseCommand,
   type CommandId,
+  type CommandRejection,
   type OpenCommand,
   type ReportCommand,
   type TapId,
@@ -19,6 +20,13 @@ import type { Transport } from './transport.js';
 /** The topics the backend listens to (ESP32 → Pi, DESIGN.md §4). */
 const DEVICE_TOPICS: readonly TopicSpec[] = [TOPICS.state, TOPICS.status, TOPICS.eventRejected];
 
+/** Hears about the device's messages, after the mirror is updated. */
+export interface DeviceListener {
+  /** The device reported its state or status, or the broker was lost. */
+  stateChanged(): void;
+  commandRejected(rejection: CommandRejection): void;
+}
+
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
@@ -29,6 +37,8 @@ function parseJson(text: string): unknown {
 
 /** Talks to the ESP32: keeps the mirror up to date and sends commands. */
 export class DeviceGateway {
+  private readonly listeners: DeviceListener[] = [];
+
   constructor(
     private readonly transport: Transport,
     private readonly mirror: DeviceMirror,
@@ -55,6 +65,10 @@ export class DeviceGateway {
     this.publishCommand(TOPICS.cmdReport, command);
   }
 
+  private notifyStateChanged(): void {
+    for (const listener of this.listeners) listener.stateChanged();
+  }
+
   /** Returns false if the message does not follow the contract. */
   private handle(topic: string, payload: unknown, retained: boolean): boolean {
     switch (topic) {
@@ -63,6 +77,7 @@ export class DeviceGateway {
         if (!data) return false;
         this.mirror.updateState(data, retained);
         this.log.info({ state: data, retained }, 'device state received');
+        this.notifyStateChanged();
         return true;
       }
       case TOPICS.status.topic: {
@@ -70,17 +85,23 @@ export class DeviceGateway {
         if (!data) return false;
         this.mirror.updateStatus(data);
         this.log.info({ online: data.online, retained }, 'device status received');
+        this.notifyStateChanged();
         return true;
       }
       case TOPICS.eventRejected.topic: {
         const { data } = commandRejectionSchema.safeParse(payload);
         if (!data) return false;
         this.log.warn(data, 'command rejected by the device');
+        for (const listener of this.listeners) listener.commandRejected(data);
         return true;
       }
       default:
         return false;
     }
+  }
+
+  addListener(listener: DeviceListener): void {
+    this.listeners.push(listener);
   }
 
   /** Sets the tap's time left to durationSec, also if that is shorter than now. */
@@ -111,6 +132,7 @@ export class DeviceGateway {
       },
       disconnected: () => {
         this.mirror.brokerLost();
+        this.notifyStateChanged();
       },
       message: (topic, text, retained) => {
         if (!this.handle(topic, parseJson(text), retained)) {
