@@ -2,10 +2,10 @@ import { scheduleSchema, type ScheduleInput } from '@irrigation/contract';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Database, IN_MEMORY, openDatabase } from '../db/database.js';
 import { system } from '../db/schema.js';
-import { createEventRepository, type NewEvent } from './events.js';
-import { createScheduleRepository } from './schedules.js';
-import { createSystemRepository } from './system.js';
-import { createTapRepository } from './taps.js';
+import { EventRepository, type NewEvent } from './events.js';
+import { ScheduleRepository } from './schedules.js';
+import { SystemRepository } from './system.js';
+import { TapRepository } from './taps.js';
 
 const T1 = new Date('2026-12-09T04:00:00.000Z');
 const T2 = new Date('2026-12-09T05:30:00.000Z');
@@ -20,14 +20,14 @@ afterEach(() => {
 
 describe('tap repository', () => {
   it('lists the taps by id and finds one', () => {
-    const taps = createTapRepository(db);
+    const taps = new TapRepository(db);
     expect(taps.list().map((tap) => tap.id)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(taps.find(2)).toEqual({ id: 2, name: 'Tap 2' });
     expect(taps.find(7)).toBeUndefined();
   });
 
   it('renames only the given tap', () => {
-    const taps = createTapRepository(db);
+    const taps = new TapRepository(db);
     expect(taps.rename(3, 'Lawn')).toEqual({ id: 3, name: 'Lawn' });
     expect(taps.list().map((tap) => tap.name)).toEqual([
       'Tap 1',
@@ -40,7 +40,7 @@ describe('tap repository', () => {
   });
 
   it('returns undefined when renaming an unknown tap', () => {
-    expect(createTapRepository(db).rename(7, 'Lawn')).toBeUndefined();
+    expect(new TapRepository(db).rename(7, 'Lawn')).toBeUndefined();
   });
 });
 
@@ -53,7 +53,7 @@ describe('schedule repository', () => {
   };
 
   it('creates a schedule that matches the contract', () => {
-    const schedules = createScheduleRepository(db);
+    const schedules = new ScheduleRepository(db);
     const created = schedules.create(1, input, T1);
     expect(created).toEqual({
       id: created.id,
@@ -67,7 +67,7 @@ describe('schedule repository', () => {
   });
 
   it('lists all schedules, or those of one tap, including disabled ones', () => {
-    const schedules = createScheduleRepository(db);
+    const schedules = new ScheduleRepository(db);
     expect(schedules.list()).toEqual([]);
     const a = schedules.create(2, input, T1);
     const b = schedules.create(1, input, T1);
@@ -78,7 +78,7 @@ describe('schedule repository', () => {
   });
 
   it('replaces every field and updatedAt, but keeps createdAt', () => {
-    const schedules = createScheduleRepository(db);
+    const schedules = new ScheduleRepository(db);
     const created = schedules.create(1, input, T1);
     const other = schedules.create(1, input, T1);
     const next: ScheduleInput = {
@@ -93,7 +93,7 @@ describe('schedule repository', () => {
   });
 
   it('changes only enabled when only enabled is given', () => {
-    const schedules = createScheduleRepository(db);
+    const schedules = new ScheduleRepository(db);
     const created = schedules.create(1, input, T1);
     expect(schedules.update(1, created.id, { enabled: false }, T2)).toEqual({
       ...created,
@@ -103,7 +103,7 @@ describe('schedule repository', () => {
   });
 
   it('deletes only the given schedule', () => {
-    const schedules = createScheduleRepository(db);
+    const schedules = new ScheduleRepository(db);
     const a = schedules.create(1, input, T1);
     const b = schedules.create(1, input, T1);
     expect(schedules.delete(1, a.id)).toBe(true);
@@ -112,7 +112,7 @@ describe('schedule repository', () => {
   });
 
   it('does not find, change or delete a schedule through another tap', () => {
-    const schedules = createScheduleRepository(db);
+    const schedules = new ScheduleRepository(db);
     const created = schedules.create(1, input, T1);
     expect(schedules.find(2, created.id)).toBeUndefined();
     expect(schedules.update(2, created.id, { enabled: false }, T2)).toBeUndefined();
@@ -123,7 +123,7 @@ describe('schedule repository', () => {
 
 describe('system repository', () => {
   it('starts inactive and stores the mode', () => {
-    const repository = createSystemRepository(db);
+    const repository = new SystemRepository(db);
     expect(repository.isActive()).toBe(false);
     repository.setActive(true);
     expect(repository.isActive()).toBe(true);
@@ -133,7 +133,7 @@ describe('system repository', () => {
 
   it('fails loudly if the row is missing', () => {
     db.delete(system).run();
-    const repository = createSystemRepository(db);
+    const repository = new SystemRepository(db);
     expect(() => repository.isActive()).toThrow(/system row/);
     expect(() => {
       repository.setActive(true);
@@ -151,7 +151,7 @@ describe('event repository', () => {
   const manual: NewEvent = { tapId: 1, type: 'opened', source: 'manual' };
 
   it('adds an event with its time, and null for what is not given', () => {
-    const events = createEventRepository(db);
+    const events = new EventRepository(db);
     const event = events.add({ type: 'rejected', source: 'system', reason: 'UNKNOWN_TAP' }, T1);
     expect(event).toEqual({
       id: event.id,
@@ -166,7 +166,7 @@ describe('event repository', () => {
   });
 
   it.each(['opened', 'skipped'] as const)('finds an occurrence handled by %s', (type) => {
-    const events = createEventRepository(db);
+    const events = new EventRepository(db);
     const event = events.add({ ...run, type }, T1);
     expect(events.findHandled(5, '2026-12-09')).toEqual(event);
     expect(events.findHandled(5, '2026-12-13')).toBeUndefined();
@@ -174,20 +174,20 @@ describe('event repository', () => {
   });
 
   it('does not count closed as handled', () => {
-    const events = createEventRepository(db);
+    const events = new EventRepository(db);
     events.add({ ...run, type: 'closed' }, T1);
     expect(events.findHandled(5, '2026-12-09')).toBeUndefined();
   });
 
   it('refuses to handle the same occurrence twice', () => {
-    const events = createEventRepository(db);
+    const events = new EventRepository(db);
     const first = events.add({ ...run, type: 'opened' }, T1);
     expect(() => events.add({ ...run, type: 'skipped' }, T2)).toThrow();
     expect(events.findHandled(5, '2026-12-09')).toEqual(first);
   });
 
   it('finds the last opened event of a tap, ignoring other types and taps', () => {
-    const events = createEventRepository(db);
+    const events = new EventRepository(db);
     expect(events.findLastOpened(1)).toBeUndefined();
     events.add(manual, T1);
     const last = events.add({ ...run, type: 'opened' }, T2);
@@ -197,7 +197,7 @@ describe('event repository', () => {
   });
 
   it('takes the last added event even if the clock went back', () => {
-    const events = createEventRepository(db);
+    const events = new EventRepository(db);
     events.add({ ...run, type: 'opened' }, T2);
     const last = events.add(manual, T1);
     expect(events.findLastOpened(1)).toEqual(last);

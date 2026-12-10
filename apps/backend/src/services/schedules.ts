@@ -13,12 +13,6 @@ import type { ScheduleRepository } from '../repositories/schedules.js';
 import type { TapRepository } from '../repositories/taps.js';
 import { unknownTap } from './taps.js';
 
-export interface ScheduleServiceDeps {
-  readonly taps: TapRepository;
-  readonly schedules: ScheduleRepository;
-  readonly clock: Clock;
-}
-
 function scheduleNotFound(tapId: TapId, id: ScheduleId): AppError {
   return new AppError(
     404,
@@ -43,53 +37,55 @@ function scheduleOverlap({ id, days, startTime, durationSec }: Schedule): AppErr
  * Schedule rules (DESIGN.md §2). Every method is synchronous, so nothing can
  * change the schedules between the overlap check and the write.
  */
-export function createScheduleService({ taps, schedules, clock }: ScheduleServiceDeps) {
-  function requireTap(tapId: TapId): void {
-    if (!taps.find(tapId)) throw unknownTap(tapId);
+export class ScheduleService {
+  constructor(
+    private readonly taps: TapRepository,
+    private readonly schedules: ScheduleRepository,
+    private readonly clock: Clock,
+  ) {}
+
+  list(): Schedule[] {
+    return this.schedules.list();
+  }
+
+  create(tapId: TapId, input: ScheduleInput): Schedule {
+    this.requireTap(tapId);
+    this.requireNoOverlap(tapId, input);
+    return this.schedules.create(tapId, input, this.clock.now());
+  }
+
+  replace(tapId: TapId, id: ScheduleId, input: ScheduleInput): Schedule {
+    this.requireTap(tapId);
+    if (!this.schedules.find(tapId, id)) throw scheduleNotFound(tapId, id);
+    this.requireNoOverlap(tapId, input, id);
+    const updated = this.schedules.update(tapId, id, input, this.clock.now());
+    if (!updated) throw scheduleNotFound(tapId, id);
+    return updated;
+  }
+
+  setEnabled(tapId: TapId, id: ScheduleId, enabled: boolean): Schedule {
+    this.requireTap(tapId);
+    const updated = this.schedules.update(tapId, id, { enabled }, this.clock.now());
+    if (!updated) throw scheduleNotFound(tapId, id);
+    return updated;
+  }
+
+  delete(tapId: TapId, id: ScheduleId): void {
+    this.requireTap(tapId);
+    if (!this.schedules.delete(tapId, id)) throw scheduleNotFound(tapId, id);
+  }
+
+  private requireTap(tapId: TapId): void {
+    if (!this.taps.find(tapId)) throw unknownTap(tapId);
   }
 
   /** Compares with enabled and disabled schedules, so enabling one never fails. */
-  function requireNoOverlap(tapId: TapId, input: ScheduleInput, excludeId?: ScheduleId): void {
+  private requireNoOverlap(tapId: TapId, input: ScheduleInput, excludeId?: ScheduleId): void {
     const conflict = findOverlap(
       input,
-      schedules.listByTap(tapId),
+      this.schedules.listByTap(tapId),
       excludeId === undefined ? {} : { excludeId },
     );
     if (conflict) throw scheduleOverlap(conflict);
   }
-
-  return {
-    list(): Schedule[] {
-      return schedules.list();
-    },
-
-    create(tapId: TapId, input: ScheduleInput): Schedule {
-      requireTap(tapId);
-      requireNoOverlap(tapId, input);
-      return schedules.create(tapId, input, clock.now());
-    },
-
-    replace(tapId: TapId, id: ScheduleId, input: ScheduleInput): Schedule {
-      requireTap(tapId);
-      if (!schedules.find(tapId, id)) throw scheduleNotFound(tapId, id);
-      requireNoOverlap(tapId, input, id);
-      const updated = schedules.update(tapId, id, input, clock.now());
-      if (!updated) throw scheduleNotFound(tapId, id);
-      return updated;
-    },
-
-    setEnabled(tapId: TapId, id: ScheduleId, enabled: boolean): Schedule {
-      requireTap(tapId);
-      const updated = schedules.update(tapId, id, { enabled }, clock.now());
-      if (!updated) throw scheduleNotFound(tapId, id);
-      return updated;
-    },
-
-    delete(tapId: TapId, id: ScheduleId): void {
-      requireTap(tapId);
-      if (!schedules.delete(tapId, id)) throw scheduleNotFound(tapId, id);
-    },
-  };
 }
-
-export type ScheduleService = ReturnType<typeof createScheduleService>;
