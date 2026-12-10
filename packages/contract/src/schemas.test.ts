@@ -39,6 +39,7 @@ import { SSE_EVENTS, sseCommandRejectedSchema, sseStateSchema } from './sse.js';
 
 const COMMAND_ID = '0b6f9d2e-3c1a-4f5b-9e8d-7a6b5c4d3e2f';
 const NOW = '2026-12-06T16:57:01.000Z';
+const BOOT = { bootId: '0a1b2c3d', uptimeSec: 3600, resetReason: 'POWER_ON' };
 
 describe('constants', () => {
   it('has a 10,080-minute week', () => {
@@ -315,6 +316,7 @@ describe('MQTT payloads', () => {
 
   it('accepts full device state, with remainingSec on open taps', () => {
     const state = {
+      ...BOOT,
       active: true,
       taps: [
         { tapId: 1, open: true, remainingSec: 540 },
@@ -326,12 +328,36 @@ describe('MQTT payloads', () => {
 
   it('rejects device state that lists a tap twice', () => {
     const state = {
+      ...BOOT,
       active: true,
       taps: [
         { tapId: 1, open: false },
         { tapId: 1, open: true, remainingSec: 10 },
       ],
     };
+    expect(deviceStateSchema.safeParse(state).success).toBe(false);
+  });
+
+  it.each(['POWER_ON', 'WATCHDOG', 'BROWNOUT', 'SOFTWARE', 'OTHER'])(
+    'accepts reset reason %s',
+    (resetReason) => {
+      const state = { ...BOOT, resetReason, active: true, taps: [] };
+      expect(deviceStateSchema.safeParse(state).success).toBe(true);
+    },
+  );
+
+  it.each([
+    { bootId: undefined },
+    { bootId: '' },
+    { bootId: '0A1B2C3D' },
+    { bootId: '0a1b2c3' },
+    { uptimeSec: undefined },
+    { uptimeSec: -1 },
+    { uptimeSec: 1.5 },
+    { resetReason: undefined },
+    { resetReason: 'PANIC' },
+  ])('requires a valid boot in every state: %j', (change) => {
+    const state = { ...BOOT, active: true, taps: [], ...change };
     expect(deviceStateSchema.safeParse(state).success).toBe(false);
   });
 

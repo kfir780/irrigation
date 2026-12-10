@@ -80,7 +80,7 @@ export class DeviceMessages {
     return elapsed >= STATE_REPORT_INTERVAL_SEC * 1000 && this.device.anyOpen;
   }
 
-  /** Call once subscribed. State goes first, so it is current when the device appears online. */
+  /** Call once subscribed. The backend must not depend on the order of the two. */
   announce(): void {
     this.publishState();
     this.publish(TOPICS.status, ONLINE);
@@ -94,7 +94,8 @@ export class DeviceMessages {
       return;
     }
     this.log('command received', { topic, payload, outcome: result.outcome });
-    if (result.outcome === 'changed' || result.outcome === 'report') this.publishState();
+    if (result.outcome === 'changed') this.publishState();
+    if (result.outcome === 'report') this.announce();
     if (result.outcome === 'rejected') this.publish(TOPICS.eventRejected, result.rejection);
   }
 

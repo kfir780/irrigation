@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { BOOT } from '../testing/fake-transport.js';
 import { DeviceMirror } from './mirror.js';
 
 const NOW = new Date('2026-12-10T04:00:00.000Z');
+const BOOTED_AT = new Date('2026-12-10T03:00:00.000Z');
 const state = {
+  ...BOOT,
   active: true,
   taps: [
     { tapId: 1, open: true, remainingSec: 90 },
@@ -28,6 +31,24 @@ it('follows the status of the device', () => {
   expect(mirror.snapshot().online).toBe(false);
 });
 
+describe('boot', () => {
+  it('is known from a fresh state only', () => {
+    mirror.updateState(state, true);
+    expect(mirror.snapshot().boot).toBeUndefined();
+    mirror.updateState(state, false);
+    expect(mirror.snapshot().boot?.at).toEqual(BOOTED_AT);
+    mirror.brokerLost();
+    expect(mirror.snapshot().boot).toBeUndefined();
+  });
+
+  it('does not depend on the status', () => {
+    mirror.updateState(state, false);
+    mirror.updateStatus({ online: false });
+    mirror.updateStatus({ online: true });
+    expect(mirror.snapshot().boot?.at).toEqual(BOOTED_AT);
+  });
+});
+
 describe('state', () => {
   it('turns remainingSec into an end time that stays fixed', () => {
     mirror.updateState(state, false);
@@ -39,6 +60,7 @@ describe('state', () => {
         { tapId: 1, open: true, endsAt: new Date('2026-12-10T04:01:30.000Z') },
         { tapId: 2, open: false, endsAt: undefined },
       ],
+      boot: { bootId: BOOT.bootId, at: BOOTED_AT, resetReason: 'POWER_ON' },
     });
   });
 
@@ -53,7 +75,7 @@ describe('state', () => {
     mirror.updateState(state, false);
     now = new Date(NOW.getTime() + 120_000);
     expect(mirror.snapshot().taps[0]?.open).toBe(true); // Only the device says it closed.
-    mirror.updateState({ active: false, taps: [{ tapId: 1, open: false }] }, false);
+    mirror.updateState({ ...BOOT, active: false, taps: [{ tapId: 1, open: false }] }, false);
     expect(mirror.snapshot()).toMatchObject({ active: false, taps: [{ tapId: 1, open: false }] });
     expect(mirror.snapshot().taps).toHaveLength(1);
   });

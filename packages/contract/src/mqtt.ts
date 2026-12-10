@@ -36,8 +36,21 @@ export const deviceTapStateSchema = z.object({
   remainingSec: z.number().int().nonnegative().optional(),
 });
 
-/** `irrigation/state`: full state, always every tap. */
+/** Random, made once per boot: 8 hex digits, like a 32-bit esp_random(). */
+export const bootIdSchema = z.string().regex(/^[0-9a-f]{8}$/, 'must be 8 hex digits');
+
+/** Why the ESP32 last booted, from esp_reset_reason() (DESIGN.md §4). */
+export const resetReasonSchema = z.enum(['POWER_ON', 'WATCHDOG', 'BROWNOUT', 'SOFTWARE', 'OTHER']);
+
+/**
+ * `irrigation/state`: full state, always every tap. It includes the boot, because the order
+ * of messages on different topics is not guaranteed.
+ */
 export const deviceStateSchema = z.object({
+  bootId: bootIdSchema,
+  /** Whole seconds since that boot. */
+  uptimeSec: z.number().int().nonnegative(),
+  resetReason: resetReasonSchema,
   active: z.boolean(),
   taps: z
     .array(deviceTapStateSchema)
@@ -74,6 +87,8 @@ export type ActiveCommand = z.infer<typeof activeCommandSchema>;
 export type ReportCommand = z.infer<typeof reportCommandSchema>;
 export type DeviceTapState = z.infer<typeof deviceTapStateSchema>;
 export type DeviceState = z.infer<typeof deviceStateSchema>;
+export type BootId = z.infer<typeof bootIdSchema>;
+export type ResetReason = z.infer<typeof resetReasonSchema>;
 export type DeviceStatus = z.infer<typeof deviceStatusSchema>;
 export type RejectionReason = z.infer<typeof rejectionReasonSchema>;
 export type CommandRejection = z.infer<typeof commandRejectionSchema>;

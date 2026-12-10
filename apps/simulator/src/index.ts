@@ -1,4 +1,5 @@
 // Simulator entry point: a fake ESP32 on the MQTT broker, for development and tests.
+import { randomBytes } from 'node:crypto';
 import { ConfigError, loadConfig } from './config.js';
 import { DeviceConnection } from './connection.js';
 import { SimulatedDevice } from './device.js';
@@ -13,7 +14,8 @@ function log(message: string, data: object = {}): void {
 function main(): void {
   const config = loadConfig(process.env);
   const millis = () => performance.now();
-  const device = new SimulatedDevice(TAP_IDS, millis);
+  const newBootId = () => randomBytes(4).toString('hex');
+  const device = new SimulatedDevice(TAP_IDS, millis, newBootId, false, config.resetReason);
   const connection = new DeviceConnection(config, device, millis, log);
 
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {

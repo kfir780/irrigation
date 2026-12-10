@@ -54,6 +54,8 @@ export const events = sqliteTable(
     /** Local date (YYYY-MM-DD) on which the occurrence starts. */
     occurrenceDate: text('occurrence_date'),
     reason: text('reason'),
+    /** On `opened`: the device's bootId. Another one later means that it restarted. */
+    bootId: text('boot_id'),
     at: text('at').notNull(),
   },
   (table) => [

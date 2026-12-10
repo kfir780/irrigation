@@ -5,6 +5,7 @@ import type { Clock } from '../clock.js';
 import { IN_MEMORY, openDatabase } from '../db/database.js';
 import { DeviceGateway } from '../device/gateway.js';
 import { DeviceMirror } from '../device/mirror.js';
+import { SentCommands } from '../device/sent-commands.js';
 import { SystemRepository } from '../repositories/system.js';
 import { FakeTransport } from './fake-transport.js';
 
@@ -15,7 +16,8 @@ export function buildTestApi(clock: Clock) {
   const transport = new FakeTransport();
   const mirror = new DeviceMirror(clock);
   const system = new SystemRepository(db);
-  const gateway = new DeviceGateway(transport, mirror, system, randomUUID, app.log);
+  const sent = new SentCommands(clock);
+  const gateway = new DeviceGateway(transport, mirror, system, sent, randomUUID, app.log);
   app.addHook('onClose', () => {
     db.$client.close();
   });

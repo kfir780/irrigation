@@ -1,12 +1,11 @@
 import {
   SSE_EVENTS,
   tapSourceSchema,
-  type CommandRejection,
   type SseCommandRejected,
   type SseState,
   type SseTapState,
 } from '@irrigation/contract';
-import type { DeviceListener } from '../device/gateway.js';
+import type { DeviceListener, RejectedCommand } from '../device/gateway.js';
 import type { DeviceMirror, MirroredTap } from '../device/mirror.js';
 import type { EventRepository } from '../repositories/events.js';
 import type { SystemRepository } from '../repositories/system.js';
@@ -68,7 +67,7 @@ export class LiveUpdates implements DeviceListener {
     if (this.subscribers.size > 0) this.send(this.currentState());
   }
 
-  commandRejected({ commandId, reason }: CommandRejection): void {
-    this.send({ event: SSE_EVENTS.commandRejected, data: { commandId, reason } });
+  commandRejected({ commandId, tapId, reason }: RejectedCommand): void {
+    this.send({ event: SSE_EVENTS.commandRejected, data: { commandId, tapId, reason } });
   }
 }

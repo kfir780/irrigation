@@ -1,0 +1,1 @@
+ALTER TABLE `events` ADD `boot_id` text;

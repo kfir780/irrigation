@@ -9,7 +9,15 @@ describe('loadConfig', () => {
       mqttUrl: 'mqtt://localhost:1883',
       mqttUsername: 'user',
       mqttPassword: 'test',
+      resetReason: 'POWER_ON',
     });
+  });
+
+  it('reads the reset reason to simulate', () => {
+    expect(loadConfig({ ...env, SIMULATOR_RESET_REASON: 'WATCHDOG' }).resetReason).toBe('WATCHDOG');
+    expect(() => loadConfig({ ...env, SIMULATOR_RESET_REASON: 'X' })).toThrow(
+      /SIMULATOR_RESET_REASON/,
+    );
   });
 
   it.each(['localhost:1883', 'http://localhost:1883', ''])('rejects MQTT_URL %j', (MQTT_URL) => {

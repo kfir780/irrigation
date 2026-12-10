@@ -2,11 +2,13 @@ import {
   COMMAND_MAX_DURATION_SEC,
   REJECTION_REASONS,
   type ActiveCommand,
+  type BootId,
   type CloseCommand,
   type CommandRejection,
   type DeviceState,
   type OpenCommand,
   type RejectionReason,
+  type ResetReason,
   type TapId,
 } from '@irrigation/contract';
 
@@ -33,13 +35,20 @@ function rejected(commandId: string, reason: RejectionReason): CommandResult {
 export class SimulatedDevice {
   /** Open taps only, with the millis at which each one closes. */
   private readonly closesAt = new Map<TapId, number>();
+  private bootId: BootId;
+  private bootedAt: number;
 
   /** `active` is the flag stored in flash; a device that never received one is inactive. */
   constructor(
     private readonly tapIds: readonly TapId[],
     private readonly millis: Millis,
+    private readonly newBootId: () => BootId,
     private active = false,
-  ) {}
+    private resetReason: ResetReason = 'POWER_ON',
+  ) {
+    this.bootId = newBootId();
+    this.bootedAt = millis();
+  }
 
   /** Sets the tap's remaining time to durationSec, also if it is already open. */
   open({ commandId, tapId, durationSec }: OpenCommand): CommandResult {
@@ -80,8 +89,11 @@ export class SimulatedDevice {
   }
 
   /** Fail closed: every tap closes and its timer is lost. The active flag is in flash, so it stays. */
-  reboot(): void {
+  reboot(resetReason: ResetReason): void {
     this.closesAt.clear();
+    this.resetReason = resetReason;
+    this.bootId = this.newBootId();
+    this.bootedAt = this.millis();
   }
 
   get anyOpen(): boolean {
@@ -97,6 +109,9 @@ export class SimulatedDevice {
   state(): DeviceState {
     const now = this.millis();
     return {
+      bootId: this.bootId,
+      uptimeSec: Math.floor((now - this.bootedAt) / 1000),
+      resetReason: this.resetReason,
       active: this.active,
       taps: this.tapIds.map((tapId) => {
         const closesAt = this.closesAt.get(tapId);
