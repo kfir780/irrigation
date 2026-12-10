@@ -1,23 +1,34 @@
 import type { App } from './app.js';
 import type { Clock } from './clock.js';
 import type { Database } from './db/database.js';
+import type { DeviceGateway } from './device/gateway.js';
+import type { DeviceMirror } from './device/mirror.js';
+import { EventRepository } from './repositories/events.js';
 import { ScheduleRepository } from './repositories/schedules.js';
+import { SystemRepository } from './repositories/system.js';
 import { TapRepository } from './repositories/taps.js';
+import { registerCommandRoutes } from './routes/commands.js';
 import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerTapRoutes } from './routes/taps.js';
+import { CommandService } from './services/commands.js';
 import { ScheduleService } from './services/schedules.js';
 import { TapService } from './services/taps.js';
 
 export interface ApiDeps {
   readonly db: Database;
   readonly clock: Clock;
+  readonly mirror: DeviceMirror;
+  readonly gateway: DeviceGateway;
 }
 
 /** Connect the layers and add the REST API (DESIGN.md §5) to the app. */
-export function registerApi(app: App, { db, clock }: ApiDeps): void {
+export function registerApi(app: App, { db, clock, mirror, gateway }: ApiDeps): void {
   const taps = new TapRepository(db);
   const schedules = new ScheduleRepository(db);
+  const system = new SystemRepository(db);
+  const events = new EventRepository(db);
 
   registerTapRoutes(app, new TapService(taps));
   registerScheduleRoutes(app, new ScheduleService(taps, schedules, clock));
+  registerCommandRoutes(app, new CommandService(taps, system, events, mirror, gateway, clock));
 }
