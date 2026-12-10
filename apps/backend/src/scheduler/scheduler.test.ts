@@ -8,7 +8,7 @@ import {
 } from '@irrigation/contract';
 import { asc } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { events } from '../db/schema.js';
+import { events, schedules as scheduleTable } from '../db/schema.js';
 import { EventRepository } from '../repositories/events.js';
 import { ScheduleRepository } from '../repositories/schedules.js';
 import { BOOT } from '../testing/fake-transport.js';
@@ -48,6 +48,16 @@ function build(): void {
   );
   api.system.setActive(true);
   schedules = new ScheduleRepository(api.db);
+}
+
+/** A new backend with the same saved schedules and events, but nothing else in memory. */
+async function restartBackend(): Promise<void> {
+  const savedSchedules = api.db.select().from(scheduleTable).all();
+  const savedEvents = api.db.select().from(events).all();
+  await api.app.close();
+  build();
+  api.db.insert(scheduleTable).values(savedSchedules).run();
+  api.db.insert(events).values(savedEvents).run();
 }
 
 /** Moves the time to this local time on December 10, or to a full local time. */
@@ -350,6 +360,21 @@ describe('the device', () => {
 });
 
 describe('an inactive system', () => {
+  it('is logged exactly once, also after several ticks and a backend restart', async () => {
+    addSchedule();
+    connectDevice();
+    api.system.setActive(false);
+    tickAt('06:00:00');
+    tickAt('06:00:15');
+    tickAt('06:10:00');
+    await restartBackend();
+    api.system.setActive(false);
+    tickAt('06:10:15');
+    tickAt('06:21:00');
+    expect(opens()).toEqual([]);
+    expect(history()).toEqual(['1 skipped schedule 2026-12-10 INACTIVE']);
+  });
+
   it('skips the window, also if it becomes active during it', () => {
     addSchedule();
     connectDevice();
@@ -362,8 +387,58 @@ describe('an inactive system', () => {
   });
 });
 
+describe('a window that crosses midnight', () => {
+  beforeEach(() => {
+    addSchedule({ days: ['THU'], startTime: '23:50' });
+  });
+
+  it.each([false, true])('runs once, as Thursday (backend restart: %s)', async (restart) => {
+    connectDevice();
+    tickAt('23:50:00');
+    expect(opens()).toEqual([[1, 1200]]);
+    report({ 1: 1200 });
+    const opensSent = restart ? 0 : 1; // The new backend has its own fake broker.
+    if (restart) await restartBackend();
+    goTo('2026-12-11T00:01:00+02:00');
+    report({ 1: 540 });
+    setOnline(true);
+    tickAt('2026-12-11T00:05:00+02:00');
+    goTo('2026-12-11T00:10:00+02:00');
+    report();
+    tickAt('2026-12-11T00:10:15+02:00');
+    expect(opens()).toHaveLength(opensSent);
+    expect(history()).toEqual(['1 opened schedule 2026-12-10', '1 closed timeout 2026-12-10']);
+  });
+
+  it('runs the rest if the device comes online after midnight', () => {
+    tickAt('23:50:00');
+    goTo('2026-12-11T00:04:00+02:00');
+    connectDevice();
+    report({ 1: 360 });
+    expect(opens()).toEqual([[1, 360]]);
+    expect(history()).toEqual(['1 opened schedule 2026-12-10']);
+  });
+});
+
 describe('a schedule that was changed', () => {
   beforeEach(connectDevice);
+
+  it.each<[string, () => void]>([
+    ['created', () => schedules.create(1, input, now)],
+    ['moved to this time', () => schedules.update(1, 1, { startTime: '06:00' }, now)],
+  ])('%s during its window does not run now, but does the next day', (name, change) => {
+    if (name !== 'created') addSchedule({ startTime: '08:00' });
+    goTo('06:05:00');
+    change();
+    api.scheduler.tick();
+    tickAt('06:21:00');
+    expect([opens(), history()]).toEqual([[], []]);
+
+    tickAt('2026-12-11T06:00:00+02:00');
+    report({ 1: 1200 });
+    expect(opens()).toEqual([[1, 1200]]);
+    expect(history()).toEqual(['1 opened schedule 2026-12-11']);
+  });
 
   it.each(['06:00:00', '06:05:00'])(
     'during its window (%s) does not start, and is not logged',
@@ -428,6 +503,24 @@ describe('after the backend was down', () => {
     expect(opens()).toEqual([[1, 600]]);
   });
 
+  it('does not reopen a tap that was closed manually in the same window', async () => {
+    addSchedule();
+    connectDevice();
+    tickAt('06:00:00');
+    report({ 1: 1200 });
+    goTo('06:05:00');
+    await api.app.inject({ method: 'POST', url: '/taps/1/close' });
+    report();
+
+    await restartBackend();
+    tickAt('06:06:00');
+    connectDevice();
+    tickAt('06:06:15');
+    tickAt('06:21:00');
+    expect(opens()).toEqual([]);
+    expect(history()).toEqual(['1 opened schedule 2026-12-10', '1 closed manual 2026-12-10']);
+  });
+
   it('does not start a run again that was already logged', () => {
     const { id } = addSchedule();
     const run = { scheduleId: id, occurrenceDate: '2026-12-10' };
@@ -474,6 +567,23 @@ describe('the clock', () => {
     report({ 1: 1190 });
     tickAt('06:00:00');
     expect(opens()).toHaveLength(1);
+  });
+
+  it('runs a time that is missing in March once, an hour later: 02:30 at 03:30', () => {
+    goTo('2026-03-27T00:00:00+02:00');
+    schedules.create(1, { ...input, startTime: '02:30' }, now);
+    connectDevice();
+    tickAt('2026-03-27T01:59:59+02:00');
+    tickAt('2026-03-27T03:00:00+03:00'); // One second later.
+    tickAt('2026-03-27T03:29:59+03:00');
+    expect(opens()).toEqual([]);
+    tickAt('2026-03-27T03:30:00+03:00');
+    report({ 1: 1200 });
+    goTo('2026-03-27T03:50:00+03:00');
+    report();
+    tickAt('2026-03-27T04:30:00+03:00');
+    expect(opens()).toEqual([[1, 1200]]);
+    expect(history()).toEqual(['1 opened schedule 2026-03-27', '1 closed timeout 2026-03-27']);
   });
 
   it('runs a time that happens twice in October only once', () => {
