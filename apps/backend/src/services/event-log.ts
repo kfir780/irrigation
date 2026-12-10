@@ -93,6 +93,10 @@ export class EventLog implements DeviceListener {
     }
   }
 
+  clockJumped(): void {
+    this.endsAt.clear();
+  }
+
   /** Without a tap it is not one of our recent commands, so there is nothing to tell. */
   commandRejected({ tapId, reason, run }: RejectedCommand): void {
     if (tapId === undefined) return;

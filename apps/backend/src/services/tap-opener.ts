@@ -1,5 +1,5 @@
 import { COMMAND_MAX_DURATION_SEC, type CommandId, type TapId } from '@irrigation/contract';
-import type { Clock } from '../clock.js';
+import type { ClockJumps } from '../clock-jumps.js';
 import type { DeviceGateway } from '../device/gateway.js';
 import type { DeviceMirror } from '../device/mirror.js';
 import type { ScheduleRun } from '../device/sent-commands.js';
@@ -23,7 +23,7 @@ export class TapOpener {
     private readonly events: EventRepository,
     private readonly mirror: DeviceMirror,
     private readonly gateway: DeviceGateway,
-    private readonly clock: Clock,
+    private readonly clockJumps: ClockJumps,
   ) {}
 
   private reported(tapId: TapId): ExpectedTap {
@@ -34,12 +34,17 @@ export class TapOpener {
     return { open: true, endsAt: tap.endsAt, fromSchedule };
   }
 
-  /** What the device reported, changed by the commands it has not answered yet. */
-  expected(tapId: TapId): ExpectedTap {
+  private withUnanswered(tapId: TapId): ExpectedTap {
     return this.gateway.sent.list(tapId).reduce<ExpectedTap>((tap, { action, endsAt, run }) => {
       if (action === 'close') return CLOSED;
       return { open: true, endsAt, fromSchedule: tap.fromSchedule || run !== undefined };
     }, this.reported(tapId));
+  }
+
+  /** What the device reported, changed by the commands it has not answered yet. */
+  expected(tapId: TapId): ExpectedTap {
+    this.clockJumps.check();
+    return this.withUnanswered(tapId);
   }
 
   /**
@@ -47,9 +52,10 @@ export class TapOpener {
    * Returns undefined if it was not sent: no broker, or the time left is not known.
    */
   open(tapId: TapId, durationSec: number, run?: ScheduleRun): CommandId | undefined {
-    const { open, endsAt } = this.expected(tapId);
+    const now = this.clockJumps.check();
+    const { open, endsAt } = this.withUnanswered(tapId);
     if (open && !endsAt) return undefined;
-    const leftMs = endsAt ? endsAt.getTime() - this.clock.now().getTime() : 0;
+    const leftMs = endsAt ? endsAt.getTime() - now.getTime() : 0;
     const longest = Math.max(durationSec, Math.ceil(leftMs / 1000));
     return this.gateway.sendOpen(tapId, Math.min(longest, COMMAND_MAX_DURATION_SEC), run);
   }

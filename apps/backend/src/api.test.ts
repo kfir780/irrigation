@@ -233,7 +233,7 @@ describe('while the clock is not synced', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     await app.close();
     synced = false;
-    api = buildTestApi({ now: () => new Date(now) }, () => synced);
+    api = buildTestApi({ now: () => new Date(now) }, { isClockSynced: () => synced });
     app = api.app;
     schedule = new ScheduleRepository(api.db).create(1, input, new Date(T1));
   });
@@ -273,11 +273,5 @@ describe('while the clock is not synced', () => {
     now = T2;
     const response = await call('PATCH', urlOf(schedule), { enabled: false });
     expect(scheduleSchema.parse(response.json())).toMatchObject({ enabled: false, updatedAt: T2 });
-  });
-
-  it('asks the device for a fresh report at the sync, since the end times are wrong', () => {
-    api.transport.published.length = 0;
-    sync();
-    expect(api.transport.published.map(({ spec }) => spec)).toEqual([TOPICS.cmdReport]);
   });
 });

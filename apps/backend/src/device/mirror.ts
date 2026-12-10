@@ -58,14 +58,21 @@ export class DeviceMirror {
   }
 
   /**
+   * The end times and the boot are unknown until a fresh state arrives. Also for when the
+   * clock jumps, since they were calculated with the old time.
+   */
+  forgetTimes(): void {
+    this.boot = undefined;
+    this.taps = this.taps.map((tap) => ({ ...tap, endsAt: undefined }));
+  }
+
+  /**
    * Without the broker we cannot reach the device, so it counts as offline. Its taps may
-   * change or it may restart meanwhile, so the end times and the boot are unknown until a
-   * fresh state arrives.
+   * change or it may restart meanwhile, so we no longer know its times.
    */
   brokerLost(): void {
     this.online = false;
-    this.boot = undefined;
-    this.taps = this.taps.map((tap) => ({ ...tap, endsAt: undefined }));
+    this.forgetTimes();
   }
 
   snapshot(): DeviceSnapshot {

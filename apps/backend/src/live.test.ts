@@ -272,7 +272,7 @@ describe('the connection', () => {
 it('tells the browser when the clock gets synced', async () => {
   await api.app.close();
   let synced = false;
-  api = buildTestApi({ now: () => NOW }, () => synced);
+  api = buildTestApi({ now: () => NOW }, { isClockSynced: () => synced });
   const { read } = await connect();
   expect(parseState(await read()).clockSynced).toBe(false);
   synced = true;
