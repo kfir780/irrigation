@@ -4,23 +4,26 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { events } from './db/schema.js';
 import { ANSWER_TIMEOUT_MS } from './device/sent-commands.js';
 import { EventRepository } from './repositories/events.js';
-import { ONLINE } from './testing/fake-transport.js';
 import { buildTestApi } from './testing/test-api.js';
 
 const NOW = new Date('2026-12-10T04:00:00.000Z');
 
 let now: Date;
+let device: { bootId: string; bootedAt: Date; resetReason: ResetReason };
 let api: ReturnType<typeof buildTestApi>;
 beforeEach(() => {
   now = NOW;
+  device = { bootId: '00000001', bootedAt: secondsAgo(3600), resetReason: 'POWER_ON' };
   api = buildTestApi({ now: () => now });
   api.system.setActive(true);
-  api.transport.receive(TOPICS.status, ONLINE);
+  api.transport.receive(TOPICS.status, { online: true });
   report({});
 });
 afterEach(async () => {
   await api.app.close();
 });
+
+const secondsAgo = (sec: number) => new Date(now.getTime() - sec * 1000);
 
 function wait(ms: number): void {
   now = new Date(now.getTime() + ms);
@@ -37,17 +40,15 @@ function report(
       ? { tapId, open: false }
       : { tapId, open: true, remainingSec };
   });
-  api.transport.receive(TOPICS.state, { active, taps }, retained);
+  const { bootId, bootedAt, resetReason } = device;
+  const uptimeSec = Math.floor((now.getTime() - bootedAt.getTime()) / 1000);
+  const state = { bootId, uptimeSec, resetReason, active, taps };
+  api.transport.receive(TOPICS.state, state, retained);
 }
 
-/** The device connects and reports, like the ESP32: status first, then state. */
-function connectDevice(
-  uptimeSec: number,
-  resetReason: ResetReason,
-  ...[left = {}, options = {}]: Partial<Parameters<typeof report>>
-): void {
-  api.transport.receive(TOPICS.status, { online: true, resetReason, uptimeSec });
-  report(left, options);
+/** The device restarts. It does not report until the test calls report(). */
+function reboot(resetReason: ResetReason, secAgo = 3): void {
+  device = { bootId: '00000002', bootedAt: secondsAgo(secAgo), resetReason };
 }
 
 async function setActive(active: boolean): Promise<void> {
@@ -142,10 +143,9 @@ describe('closed', () => {
   it('during a loss of the broker is logged at the next fresh report', () => {
     api.transport.handlers?.disconnected();
     wait(700_000);
-    api.transport.receive(TOPICS.status, ONLINE, true);
     report({}, { retained: true });
     expect(lines()).toEqual(['1 opened manual']);
-    connectDevice(3600 + 700, 'POWER_ON');
+    report({});
     expect(lines().at(-1)).toBe('1 closed timeout');
   });
 
@@ -159,7 +159,7 @@ describe('closed', () => {
   });
 });
 
-describe('closed by a reboot', () => {
+describe('closed by a restart of the device', () => {
   beforeEach(async () => {
     await send('open');
     report({ 1: 600 });
@@ -167,11 +167,15 @@ describe('closed by a reboot', () => {
   });
   const last = () => history().at(-1);
 
+  it('saves the bootId on the open', () => {
+    expect(last()).toMatchObject({ type: 'opened', bootId: '00000001' });
+  });
+
   it.each(['POWER_ON', 'WATCHDOG', 'BROWNOUT', 'SOFTWARE', 'OTHER'] as const)(
     'is boot, with reason %s',
     (resetReason) => {
-      api.transport.receive(TOPICS.status, { online: false });
-      connectDevice(3, resetReason);
+      reboot(resetReason);
+      report({});
       expect(last()).toMatchObject({
         tapId: 1,
         type: 'closed',
@@ -181,55 +185,72 @@ describe('closed by a reboot', () => {
     },
   );
 
+  // MQTT does not guarantee the order of messages on different topics.
+  const status = (online: boolean) => () => {
+    api.transport.receive(TOPICS.status, { online });
+  };
+  const state = () => {
+    report({});
+  };
+  it.each([
+    ['offline, online, state', [status(false), status(true), state]],
+    ['offline, state, online', [status(false), state, status(true)]],
+    ['state, offline, online', [state, status(false), status(true)]],
+    ['state only', [state]],
+  ])('is boot for the messages: %s', (_name, messages) => {
+    reboot('WATCHDOG');
+    for (const receive of messages) receive();
+    expect(lines()).toEqual(['1 opened manual', '1 closed boot']);
+  });
+
   it('is logged for every open tap', async () => {
     await send('open', 2);
     report({ 1: 540, 2: 600 });
     wait(10_000);
-    connectDevice(3, 'POWER_ON');
+    reboot('POWER_ON');
+    report({});
     expect(lines().slice(2)).toEqual(['1 closed boot', '2 closed boot']);
   });
 
   it('is boot also if it took the device minutes to connect again', () => {
     wait(300_000);
-    connectDevice(299, 'POWER_ON');
+    reboot('POWER_ON', 299);
+    report({});
     expect(last()?.source).toBe('boot');
   });
 
   it('is boot when the device lost its saved mode and reports inactive', () => {
-    connectDevice(3, 'POWER_ON', {}, { active: false });
+    reboot('POWER_ON');
+    report({}, { active: false });
     expect(last()?.source).toBe('boot');
   });
 
   it('is boot when a close command was on its way', async () => {
     await send('close');
     wait(10_000);
-    connectDevice(3, 'WATCHDOG');
+    reboot('WATCHDOG');
+    report({});
     expect(last()?.source).toBe('boot');
   });
 
-  it('is timeout if the tap had already reached its end before the reboot', () => {
+  it('is timeout if the tap had already reached its end before the restart', () => {
     wait(3_600_000);
-    connectDevice(3, 'POWER_ON');
+    reboot('POWER_ON');
+    report({});
     expect(last()).toMatchObject({ source: 'timeout', reason: null });
   });
 
   it('is not boot when the device only lost its connection', () => {
-    api.transport.receive(TOPICS.status, { online: false });
+    status(false)();
     wait(540_000);
-    connectDevice(3600 + 600, 'WATCHDOG');
+    status(true)();
+    report({});
     expect(last()).toMatchObject({ source: 'timeout', reason: null });
   });
 
-  it('waits for the status if a state arrives first', () => {
-    api.transport.receive(TOPICS.status, { online: false });
-    report({});
-    expect(lines()).toEqual(['1 opened manual']);
-    connectDevice(3, 'WATCHDOG');
-    expect(last()?.source).toBe('boot');
-  });
-
   it('does not count for a run that started after it', async () => {
-    connectDevice(3, 'WATCHDOG');
+    reboot('WATCHDOG');
+    report({});
     await send('open', 2, 10);
     report({ 2: 10 });
     wait(10_000);
@@ -284,19 +305,24 @@ describe('after a backend restart, with the end times unknown', () => {
   beforeEach(() => {
     // Only in the database: this backend saw neither of them open.
     const repository = new EventRepository(api.db);
-    repository.add({ tapId: 1, type: 'opened', source: 'manual' }, now);
-    repository.add({ tapId: 2, type: 'opened', source: 'manual' }, now);
-    api.transport.handlers?.disconnected();
+    const opened = { type: 'opened', source: 'manual', bootId: device.bootId } as const;
+    repository.add({ ...opened, tapId: 1 }, now);
+    repository.add({ ...opened, tapId: 2 }, now);
     wait(60_000);
   });
 
   it('logs a close it missed and no second open', () => {
-    connectDevice(3600 + 60, 'POWER_ON', { 2: 60 });
+    report({ 2: 60 });
     expect(lines()).toEqual(['1 opened manual', '2 opened manual', '1 closed timeout']);
   });
 
-  it('the boot decides', () => {
-    connectDevice(30, 'BROWNOUT');
+  it.each([
+    ['', 0],
+    [', also if the clock of the Pi went back', -3_600_000],
+  ])('the boot decides%s', (_name, clockChange) => {
+    wait(clockChange);
+    reboot('BROWNOUT');
+    report({});
     expect(history().slice(2)).toMatchObject([
       { tapId: 1, type: 'closed', source: 'boot', reason: 'BROWNOUT' },
       { tapId: 2, type: 'closed', source: 'boot', reason: 'BROWNOUT' },

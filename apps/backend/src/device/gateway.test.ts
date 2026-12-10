@@ -3,7 +3,7 @@ import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Database, IN_MEMORY, openDatabase } from '../db/database.js';
 import { SystemRepository } from '../repositories/system.js';
-import { FakeTransport, ONLINE } from '../testing/fake-transport.js';
+import { BOOT, FakeTransport } from '../testing/fake-transport.js';
 import { DeviceGateway } from './gateway.js';
 import { DeviceMirror } from './mirror.js';
 import { SentCommands } from './sent-commands.js';
@@ -73,32 +73,35 @@ describe('on every broker connect', () => {
 
 describe('device messages', () => {
   it('updates the mirror from status and state', () => {
-    receive(TOPICS.state, { active: true, taps: [{ tapId: 1, open: true, remainingSec: 60 }] });
-    receive(TOPICS.status, { ...ONLINE, firmwareVersion: '1.0' });
+    receive(TOPICS.state, {
+      ...BOOT,
+      active: true,
+      taps: [{ tapId: 1, open: true, remainingSec: 60 }],
+    });
+    receive(TOPICS.status, { online: true, firmwareVersion: '1.0' });
     expect(mirror.snapshot()).toEqual({
       online: true,
       active: true,
       taps: [{ tapId: 1, open: true, endsAt: new Date('2026-12-10T04:01:00.000Z') }],
-      boot: { at: new Date('2026-12-10T03:00:00.000Z'), resetReason: 'POWER_ON' },
+      boot: {
+        bootId: BOOT.bootId,
+        at: new Date('2026-12-10T03:00:00.000Z'),
+        resetReason: 'POWER_ON',
+      },
     });
-  });
-
-  it('passes on that a status was retained', () => {
-    receive(TOPICS.status, ONLINE, true);
-    expect(mirror.snapshot()).toMatchObject({ online: true, boot: undefined });
   });
 
   it('passes on that a state was retained', () => {
     receive(
       TOPICS.state,
-      { active: true, taps: [{ tapId: 1, open: true, remainingSec: 60 }] },
+      { ...BOOT, active: true, taps: [{ tapId: 1, open: true, remainingSec: 60 }] },
       true,
     );
     expect(mirror.snapshot().taps).toEqual([{ tapId: 1, open: true, endsAt: undefined }]);
   });
 
   it('marks the device offline when the broker is lost', () => {
-    receive(TOPICS.status, ONLINE);
+    receive(TOPICS.status, { online: true });
     transport.handlers?.disconnected();
     expect(mirror.snapshot().online).toBe(false);
   });
@@ -122,10 +125,10 @@ describe('device messages', () => {
         stateChanged: () => calls.push(`${name} changed`),
       });
     }
-    receive(TOPICS.state, { active: true, taps: [] });
+    receive(TOPICS.state, { ...BOOT, active: true, taps: [] });
     expect(calls).toEqual(['a reported', 'b reported', 'a changed', 'b changed']);
     calls.length = 0;
-    receive(TOPICS.state, { active: true, taps: [] }, true);
+    receive(TOPICS.state, { ...BOOT, active: true, taps: [] }, true);
     expect(calls).toEqual(['a changed', 'b changed']);
   });
 
@@ -137,7 +140,7 @@ describe('device messages', () => {
       },
     });
     gateway.addListener({ stateChanged: () => (told = true) });
-    receive(TOPICS.status, ONLINE);
+    receive(TOPICS.status, { online: true });
     expect(told).toBe(true);
     expect(logs).toContainEqual(
       expect.objectContaining({ level: 50, msg: 'handling a device message failed' }),

@@ -8,7 +8,7 @@ import {
 } from '@irrigation/contract';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EventRepository } from './repositories/events.js';
-import { ONLINE } from './testing/fake-transport.js';
+import { BOOT } from './testing/fake-transport.js';
 import { buildTestApi } from './testing/test-api.js';
 
 const NOW = new Date('2026-12-10T04:00:00.000Z');
@@ -20,7 +20,7 @@ beforeEach(() => {
   api = buildTestApi({ now: () => now });
   api.system.setActive(true);
   reportTap1();
-  api.transport.receive(TOPICS.status, ONLINE);
+  api.transport.receive(TOPICS.status, { online: true });
 });
 afterEach(async () => {
   await api.app.close();
@@ -33,7 +33,7 @@ function reportTap1(remainingSec?: number, retained = false): void {
     { tapId: 1, ...tap },
     { tapId: 2, open: false },
   ];
-  api.transport.receive(TOPICS.state, { active: true, taps }, retained);
+  api.transport.receive(TOPICS.state, { ...BOOT, active: true, taps }, retained);
 }
 
 function logOpened(source: 'schedule' | 'manual'): void {

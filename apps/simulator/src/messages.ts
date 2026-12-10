@@ -22,7 +22,8 @@ export const COMMAND_TOPICS: readonly TopicSpec[] = [
   TOPICS.cmdReport,
 ];
 
-/** The Last Will: the broker publishes it when the device disappears. */
+export const ONLINE: DeviceStatus = { online: true };
+/** Also the Last Will: the broker publishes it when the device disappears. */
 export const OFFLINE: DeviceStatus = { online: false };
 
 /** Without the contract's max: the device checks it itself, to answer DURATION_TOO_LONG. */
@@ -79,13 +80,10 @@ export class DeviceMessages {
     return elapsed >= STATE_REPORT_INTERVAL_SEC * 1000 && this.device.anyOpen;
   }
 
-  /**
-   * Call once subscribed. Status goes first: the backend must know about a reboot before
-   * it sees the taps that the reboot closed.
-   */
+  /** Call once subscribed. The backend must not depend on the order of the two. */
   announce(): void {
-    this.publish(TOPICS.status, this.device.status());
     this.publishState();
+    this.publish(TOPICS.status, ONLINE);
   }
 
   receive(topic: string, text: string): void {

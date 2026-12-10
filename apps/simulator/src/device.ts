@@ -2,10 +2,10 @@ import {
   COMMAND_MAX_DURATION_SEC,
   REJECTION_REASONS,
   type ActiveCommand,
+  type BootId,
   type CloseCommand,
   type CommandRejection,
   type DeviceState,
-  type DeviceStatus,
   type OpenCommand,
   type RejectionReason,
   type ResetReason,
@@ -35,15 +35,18 @@ function rejected(commandId: string, reason: RejectionReason): CommandResult {
 export class SimulatedDevice {
   /** Open taps only, with the millis at which each one closes. */
   private readonly closesAt = new Map<TapId, number>();
+  private bootId: BootId;
   private bootedAt: number;
 
   /** `active` is the flag stored in flash; a device that never received one is inactive. */
   constructor(
     private readonly tapIds: readonly TapId[],
     private readonly millis: Millis,
+    private readonly newBootId: () => BootId,
     private active = false,
     private resetReason: ResetReason = 'POWER_ON',
   ) {
+    this.bootId = newBootId();
     this.bootedAt = millis();
   }
 
@@ -89,6 +92,7 @@ export class SimulatedDevice {
   reboot(resetReason: ResetReason): void {
     this.closesAt.clear();
     this.resetReason = resetReason;
+    this.bootId = this.newBootId();
     this.bootedAt = this.millis();
   }
 
@@ -101,16 +105,13 @@ export class SimulatedDevice {
     return this.active && this.anyOpen;
   }
 
-  /** The `irrigation/status` payload while connected. */
-  status(): DeviceStatus {
-    const uptimeSec = Math.floor((this.millis() - this.bootedAt) / 1000);
-    return { online: true, resetReason: this.resetReason, uptimeSec };
-  }
-
   /** The `irrigation/state` payload: always every zone tap, never the main tap. */
   state(): DeviceState {
     const now = this.millis();
     return {
+      bootId: this.bootId,
+      uptimeSec: Math.floor((now - this.bootedAt) / 1000),
+      resetReason: this.resetReason,
       active: this.active,
       taps: this.tapIds.map((tapId) => {
         const closesAt = this.closesAt.get(tapId);

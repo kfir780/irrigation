@@ -9,7 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventRepository } from './repositories/events.js';
 import { HEARTBEAT_MS } from './routes/live.js';
-import { ONLINE } from './testing/fake-transport.js';
+import { BOOT } from './testing/fake-transport.js';
 import { buildTestApi } from './testing/test-api.js';
 
 const NOW = new Date('2026-12-10T04:00:00.000Z');
@@ -70,7 +70,7 @@ function reportTap1(remainingSec?: number, retained = false): void {
     { tapId: 1, ...tap },
     { tapId: 2, open: false },
   ];
-  api.transport.receive(TOPICS.state, { active: true, taps }, retained);
+  api.transport.receive(TOPICS.state, { ...BOOT, active: true, taps }, retained);
 }
 
 describe('on connect', () => {
@@ -84,7 +84,7 @@ describe('on connect', () => {
   });
 
   it('sends the full state first', async () => {
-    api.transport.receive(TOPICS.status, ONLINE);
+    api.transport.receive(TOPICS.status, { online: true });
     reportTap1(600);
     const { read } = await connect();
     expect(parseState(await read())).toEqual({
@@ -131,11 +131,11 @@ describe('state updates', () => {
   it('follow the device and the broker going online and offline', async () => {
     const { read } = await connect();
     await read();
-    api.transport.receive(TOPICS.status, ONLINE);
+    api.transport.receive(TOPICS.status, { online: true });
     expect(parseState(await read()).online).toBe(true);
     api.transport.receive(TOPICS.status, { online: false });
     expect(parseState(await read()).online).toBe(false);
-    api.transport.receive(TOPICS.status, ONLINE);
+    api.transport.receive(TOPICS.status, { online: true });
     await read();
     api.transport.handlers?.disconnected();
     expect(parseState(await read()).online).toBe(false);
@@ -168,7 +168,7 @@ describe('state updates', () => {
 
   it('are not sent for a command, only for what the device reports', async () => {
     api.system.setActive(true);
-    api.transport.receive(TOPICS.status, ONLINE);
+    api.transport.receive(TOPICS.status, { online: true });
     const { read } = await connect();
     await read();
     const { statusCode } = await api.app.inject({
@@ -201,7 +201,7 @@ it('sends command-rejected with the commandId and reason', async () => {
 
 it('says which tap a rejected command was for', async () => {
   api.system.setActive(true);
-  api.transport.receive(TOPICS.status, ONLINE);
+  api.transport.receive(TOPICS.status, { online: true });
   const { read } = await connect();
   await read();
   const opened = await api.app.inject({

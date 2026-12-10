@@ -1,4 +1,4 @@
-import type { DeviceState, DeviceStatus, ResetReason, TapId } from '@irrigation/contract';
+import type { BootId, DeviceState, DeviceStatus, ResetReason, TapId } from '@irrigation/contract';
 import type { Clock } from '../clock.js';
 
 export interface MirroredTap {
@@ -9,6 +9,7 @@ export interface MirroredTap {
 }
 
 export interface DeviceBoot {
+  readonly bootId: BootId;
   readonly at: Date;
   readonly resetReason: ResetReason;
 }
@@ -18,7 +19,7 @@ export interface DeviceSnapshot {
   /** Undefined until the device has reported its state. */
   readonly active: boolean | undefined;
   readonly taps: readonly MirroredTap[];
-  /** The device's last boot. Undefined until it reports a fresh status after a connect. */
+  /** The device's last boot. Undefined if not known (see updateState). */
   readonly boot: DeviceBoot | undefined;
 }
 
@@ -31,24 +32,21 @@ export class DeviceMirror {
 
   constructor(private readonly clock: Clock) {}
 
-  /** A retained uptimeSec is as outdated as a retained remainingSec (see updateState). */
-  updateStatus(status: DeviceStatus, retained: boolean): void {
-    this.online = status.online;
-    if (!status.online) {
-      this.boot = undefined;
-    } else if (!retained) {
-      const at = new Date(this.clock.now().getTime() - status.uptimeSec * 1000);
-      this.boot = { at, resetReason: status.resetReason };
-    }
+  updateStatus({ online }: DeviceStatus): void {
+    this.online = online;
   }
 
   /**
-   * `retained` means the broker stored this state earlier. Its remainingSec counts
-   * from that unknown moment, not from now, so it cannot give an end time.
+   * `retained` means the broker stored this state earlier. Its remainingSec and uptimeSec
+   * count from that unknown moment, not from now, so they cannot give an end or boot time.
    */
-  updateState({ active, taps }: DeviceState, retained: boolean): void {
+  updateState(state: DeviceState, retained: boolean): void {
+    const { bootId, uptimeSec, resetReason, active, taps } = state;
     const now = this.clock.now().getTime();
     this.active = active;
+    this.boot = retained
+      ? undefined
+      : { bootId, at: new Date(now - uptimeSec * 1000), resetReason };
     this.taps = taps.map(({ tapId, open, remainingSec }) => ({
       tapId,
       open,
@@ -61,8 +59,8 @@ export class DeviceMirror {
 
   /**
    * Without the broker we cannot reach the device, so it counts as offline. Its taps may
-   * change or it may reboot meanwhile, so the end times and the boot are unknown until it
-   * reports again.
+   * change or it may restart meanwhile, so the end times and the boot are unknown until a
+   * fresh state arrives.
    */
   brokerLost(): void {
     this.online = false;

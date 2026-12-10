@@ -6,10 +6,13 @@ const TAP_IDS = [1, 2, 3, 4, 5, 6];
 const commandId = '3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00';
 
 let now: number;
+let boots: number;
+const newBootId = () => `0000000${String(++boots)}`;
 let device: SimulatedDevice;
 beforeEach(() => {
   now = 5_000;
-  device = new SimulatedDevice(TAP_IDS, () => now, true);
+  boots = 0;
+  device = new SimulatedDevice(TAP_IDS, () => now, newBootId, true);
 });
 
 const advance = (sec: number) => {
@@ -29,6 +32,9 @@ const rejection = (reason: string) => ({ outcome: 'rejected', rejection: { comma
 describe('boot', () => {
   it('starts with every tap closed', () => {
     expect(device.state()).toEqual({
+      bootId: '00000001',
+      uptimeSec: 0,
+      resetReason: 'POWER_ON',
       active: true,
       taps: TAP_IDS.map((tapId) => ({ tapId, open: false })),
     });
@@ -36,7 +42,7 @@ describe('boot', () => {
   });
 
   it('is inactive if it never received the active flag', () => {
-    expect(new SimulatedDevice(TAP_IDS, () => now).state().active).toBe(false);
+    expect(new SimulatedDevice(TAP_IDS, () => now, newBootId).state().active).toBe(false);
   });
 
   it('closes every tap on reboot and forgets the timers', () => {
@@ -56,18 +62,26 @@ describe('boot', () => {
   });
 });
 
-describe('status', () => {
-  it('counts the whole seconds since it started', () => {
-    expect(device.status()).toEqual({ online: true, resetReason: 'POWER_ON', uptimeSec: 0 });
+describe('the boot in the state', () => {
+  it('keeps its id and reason, and counts the whole seconds', () => {
     advance(61.9);
-    expect(device.status()).toEqual({ online: true, resetReason: 'POWER_ON', uptimeSec: 61 });
+    open(1);
+    expect(device.state()).toMatchObject({
+      bootId: '00000001',
+      uptimeSec: 61,
+      resetReason: 'POWER_ON',
+    });
   });
 
-  it('starts again after a reboot, with its reason', () => {
+  it('is a new one after a reboot', () => {
     advance(60);
     device.reboot('BROWNOUT');
     advance(2);
-    expect(device.status()).toEqual({ online: true, resetReason: 'BROWNOUT', uptimeSec: 2 });
+    expect(device.state()).toMatchObject({
+      bootId: '00000002',
+      uptimeSec: 2,
+      resetReason: 'BROWNOUT',
+    });
   });
 });
 

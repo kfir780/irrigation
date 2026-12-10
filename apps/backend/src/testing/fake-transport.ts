@@ -1,8 +1,12 @@
-import type { DeviceStatus, TopicSpec } from '@irrigation/contract';
+import type { DeviceState, TopicSpec } from '@irrigation/contract';
 import type { Transport, TransportHandlers } from '../device/transport.js';
 
-/** The status of a device that has been running for an hour. */
-export const ONLINE: DeviceStatus = { online: true, resetReason: 'POWER_ON', uptimeSec: 3600 };
+/** The boot in the state of a device that has been running for an hour. */
+export const BOOT: Omit<DeviceState, 'active' | 'taps'> = {
+  bootId: '0a1b2c3d',
+  uptimeSec: 3600,
+  resetReason: 'POWER_ON',
+};
 
 /** A broker connection for tests: records what is published, and plays the device's messages. */
 export class FakeTransport implements Transport {

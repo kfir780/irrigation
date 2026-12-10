@@ -23,9 +23,10 @@ export class EventLog implements DeviceListener {
     private readonly clock: Clock,
   ) {}
 
-  /** If a reboot closed the tap: it came after the open, and before the tap's own end. */
-  private closedByBoot({ at: openedAt }: Event, endsAt: Date | undefined, boot: DeviceBoot) {
-    return boot.at > new Date(openedAt) && (endsAt === undefined || boot.at < endsAt);
+  /** The device restarted while the tap was open, unless its time was already up by then. */
+  private closedByBoot(opened: Event, endsAt: Date | undefined, boot: DeviceBoot): boolean {
+    if (opened.bootId === null || opened.bootId === boot.bootId) return false;
+    return endsAt === undefined || boot.at < endsAt;
   }
 
   private whatClosed(
@@ -41,20 +42,19 @@ export class EventLog implements DeviceListener {
     return { source: active === false ? 'system' : 'timeout' };
   }
 
-  private logOpened(tapId: TapId): void {
+  private logOpened(tapId: TapId, { bootId }: DeviceBoot): void {
     this.sent.confirm(tapId, 'open');
-    this.events.add({ tapId, type: 'opened', source: 'manual' }, this.clock.now());
+    this.events.add({ tapId, type: 'opened', source: 'manual', bootId }, this.clock.now());
   }
 
   stateReported(): void {
     const { active, taps, boot } = this.mirror.snapshot();
-    // The device sends its status before its state. Until then, we cannot tell why a tap closed.
-    if (!boot) return;
+    if (!boot) return; // Not a fresh state.
 
     for (const { tapId, open, endsAt } of taps) {
       if (!this.taps.find(tapId)) continue; // Events can only refer to a known tap.
       const last = this.events.findLastChange(tapId);
-      if (open && last?.type !== 'opened') this.logOpened(tapId);
+      if (open && last?.type !== 'opened') this.logOpened(tapId, boot);
       if (!open && last?.type === 'opened') {
         // Belongs to the same schedule occurrence as the open, if there is one.
         const { scheduleId, occurrenceDate } = last;

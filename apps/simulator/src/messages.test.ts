@@ -11,6 +11,7 @@ import { SimulatedDevice } from './device.js';
 import { COMMAND_TOPICS, DeviceMessages } from './messages.js';
 
 const commandId = '3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00';
+const bootId = '0a1b2c3d';
 
 let now: number;
 let published: { spec: TopicSpec; payload: object }[];
@@ -20,7 +21,12 @@ beforeEach(() => {
   now = 0;
   published = [];
   logged = [];
-  const device = new SimulatedDevice([1, 2], () => now, true);
+  const device = new SimulatedDevice(
+    [1, 2],
+    () => now,
+    () => bootId,
+    true,
+  );
   messages = new DeviceMessages(
     device,
     () => now,
@@ -32,9 +38,16 @@ beforeEach(() => {
 const send = (spec: TopicSpec, payload: object) => {
   messages.receive(spec.topic, JSON.stringify(payload));
 };
+const online = { spec: TOPICS.status, payload: { online: true } };
 const state = (active: boolean, ...taps: object[]) => ({
   spec: TOPICS.state,
-  payload: { active, taps },
+  payload: {
+    bootId,
+    uptimeSec: expect.any(Number) as unknown, // Checked in device.test.ts.
+    resetReason: 'POWER_ON',
+    active,
+    taps,
+  },
 });
 
 it('subscribes to the command topics', () => {
@@ -46,20 +59,14 @@ it('subscribes to the command topics', () => {
   ]);
 });
 
-const online = (uptimeSec: number) => ({
-  spec: TOPICS.status,
-  payload: { online: true, resetReason: 'POWER_ON', uptimeSec },
-});
-
-it('announces its status first, then its state', () => {
-  now = 2_500;
+it('announces its state and that it is online', () => {
   messages.announce();
   expect(published).toEqual([
-    online(2),
     state(true, { tapId: 1, open: false }, { tapId: 2, open: false }),
+    online,
   ]);
-  expect(deviceStatusSchema.safeParse(published[0]?.payload).success).toBe(true);
-  expect(deviceStateSchema.safeParse(published[1]?.payload).success).toBe(true);
+  expect(deviceStateSchema.safeParse(published[0]?.payload).success).toBe(true);
+  expect(deviceStatusSchema.safeParse(published[1]?.payload).success).toBe(true);
 });
 
 describe('commands', () => {
@@ -111,22 +118,22 @@ describe('commands', () => {
 });
 
 describe('reports', () => {
-  it('answers a report command at once with its uptime and the current time left', () => {
+  it('answers a report command at once with the current time left', () => {
     send(TOPICS.cmdOpen, { commandId, tapId: 1, durationSec: 600 });
     published = [];
     now = 10_000;
     send(TOPICS.cmdReport, { commandId });
     expect(published).toEqual([
-      online(10),
       state(true, { tapId: 1, open: true, remainingSec: 590 }, { tapId: 2, open: false }),
+      online,
     ]);
   });
 
   it('answers a report command also when every tap is closed', () => {
     send(TOPICS.cmdReport, { commandId });
     expect(published).toEqual([
-      online(0),
       state(true, { tapId: 1, open: false }, { tapId: 2, open: false }),
+      online,
     ]);
   });
 

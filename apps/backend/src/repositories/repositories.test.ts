@@ -156,6 +156,7 @@ describe('event repository', () => {
     expect(event).toEqual({
       id: event.id,
       tapId: null,
+      bootId: null,
       type: 'rejected',
       source: 'system',
       scheduleId: null,
