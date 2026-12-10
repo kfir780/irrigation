@@ -1,6 +1,7 @@
 import { activeCommandSchema, TOPICS } from '@irrigation/contract';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ClockJumps } from '../clock-jumps.js';
 import { type Database, IN_MEMORY, openDatabase } from '../db/database.js';
 import { SystemRepository } from '../repositories/system.js';
 import { BOOT, FakeTransport } from '../testing/fake-transport.js';
@@ -30,7 +31,8 @@ beforeEach(() => {
   const clock = { now: () => new Date('2026-12-10T04:00:00.000Z') };
   mirror = new DeviceMirror(clock);
   const sent = new SentCommands(clock);
-  gateway = new DeviceGateway(transport, mirror, system, sent, () => commandId, log);
+  const jumps = new ClockJumps(clock, () => 0, log);
+  gateway = new DeviceGateway(transport, mirror, system, sent, jumps, () => commandId, log);
   gateway.start();
 });
 afterEach(() => {

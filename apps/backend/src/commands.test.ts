@@ -120,6 +120,12 @@ describe('POST /taps/{id}/open', () => {
 
     it('returns 409 while the time left is unknown, since it might shorten it', async () => {
       reportTap1(600, true);
+      await refused(open(60), 409, 'TAP_STATE_UNKNOWN');
+    });
+
+    it('returns DEVICE_OFFLINE if the device is also offline', async () => {
+      reportTap1(600, true);
+      api.transport.receive(TOPICS.status, { online: false });
       await refused(open(60), 409, 'DEVICE_OFFLINE');
     });
   });

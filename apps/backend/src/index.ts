@@ -1,8 +1,11 @@
 // Backend entry point: load config, build the app, open the DB, connect to MQTT, listen, shut down cleanly.
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { registerApi } from './api.js';
 import { buildApp } from './app.js';
 import { systemClock } from './clock.js';
+import { ClockJumps } from './clock-jumps.js';
+import { ClockSync } from './clock-sync.js';
 import { ConfigError, loadConfig } from './config.js';
 import { openDatabase } from './db/database.js';
 import { DeviceGateway } from './device/gateway.js';
@@ -18,18 +21,37 @@ async function main(): Promise<void> {
   const db = openDatabase(config.dbPath);
   app.log.info({ dbPath: config.dbPath }, 'database ready');
 
+  const { clockSyncFile } = config;
+  const clockSync = new ClockSync(
+    () => clockSyncFile === undefined || existsSync(clockSyncFile),
+    app.log,
+  );
+
   const transport = new MqttTransport(config, app.log);
   const mirror = new DeviceMirror(systemClock);
   const system = new SystemRepository(db);
   const sent = new SentCommands(systemClock);
-  const gateway = new DeviceGateway(transport, mirror, system, sent, randomUUID, app.log);
+  const clockJumps = new ClockJumps(systemClock, () => performance.now(), app.log);
+  const gateway = new DeviceGateway(
+    transport,
+    mirror,
+    system,
+    sent,
+    clockJumps,
+    randomUUID,
+    app.log,
+  );
 
   // Runs on app.close(), after in-flight requests have finished.
   app.addHook('onClose', async () => {
+    clockSync.stop();
+    clockJumps.stop();
     await transport.stop();
     db.$client.close();
   });
-  registerApi(app, { db, clock: systemClock, mirror, gateway });
+  registerApi(app, { db, clock: systemClock, clockSync, clockJumps, mirror, gateway });
+  clockSync.start();
+  clockJumps.start();
   // Does not wait for the broker: schedules can be edited without it.
   gateway.start();
 

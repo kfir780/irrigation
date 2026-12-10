@@ -77,6 +77,19 @@ export class SentCommands {
     return answered;
   }
 
+  /**
+   * The clock jumped. We know exactly when each command was sent and how far the clock
+   * moved, so unlike the reported end times, these can be corrected.
+   */
+  clockJumped(jumpMs: number): void {
+    const move = (time: Date) => new Date(time.getTime() + jumpMs);
+    this.commands = this.commands.map((sent) => ({
+      ...sent,
+      sentAt: move(sent.sentAt),
+      endsAt: sent.endsAt && move(sent.endsAt),
+    }));
+  }
+
   /** The device booted at this moment, so it lost what was sent before and not answered. */
   dropSentBefore(bootedAt: Date): void {
     this.commands = this.commands.filter(({ sentAt }) => sentAt >= bootedAt);

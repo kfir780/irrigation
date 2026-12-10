@@ -19,6 +19,10 @@ export const errorCodeSchema = z.enum([
   'TAP_RUNNING_FROM_SCHEDULE',
   /** 409: the ESP32 is offline, so the command would not be received. */
   'DEVICE_OFFLINE',
+  /** 409: the tap is open, but its time left is not known yet. Try again in a moment. */
+  'TAP_STATE_UNKNOWN',
+  /** 409: schedules cannot be changed until the backend's clock is synced. */
+  'CLOCK_NOT_SYNCED',
   /** 500: unexpected server error. */
   'INTERNAL_ERROR',
 ]);

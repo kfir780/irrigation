@@ -405,6 +405,7 @@ describe('SSE payloads', () => {
     const state = {
       online: true,
       active: true,
+      clockSynced: true,
       taps: [
         { tapId: 1, name: 'Front lawn', open: true, source: 'schedule', endsAt: NOW },
         { tapId: 2, name: 'Garden', open: false },

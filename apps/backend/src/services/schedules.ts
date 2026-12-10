@@ -8,6 +8,7 @@ import {
   type TapId,
 } from '@irrigation/contract';
 import type { Clock } from '../clock.js';
+import type { ClockSync } from '../clock-sync.js';
 import { AppError } from '../errors.js';
 import type { ScheduleRepository } from '../repositories/schedules.js';
 import type { TapRepository } from '../repositories/taps.js';
@@ -42,20 +43,36 @@ export class ScheduleService {
     private readonly taps: TapRepository,
     private readonly schedules: ScheduleRepository,
     private readonly clock: Clock,
+    private readonly clockSync: ClockSync,
   ) {}
+
+  /**
+   * Before every change. The scheduler compares `updatedAt` with the start of a run, so it
+   * must not be saved with a wrong time.
+   */
+  private requireChangeable(tapId: TapId): void {
+    if (!this.taps.find(tapId)) throw unknownTap(tapId);
+    if (!this.clockSync.isSynced()) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CLOCK_NOT_SYNCED,
+        'Schedules cannot be changed until the clock is synced',
+      );
+    }
+  }
 
   list(): Schedule[] {
     return this.schedules.list();
   }
 
   create(tapId: TapId, input: ScheduleInput): Schedule {
-    this.requireTap(tapId);
+    this.requireChangeable(tapId);
     this.requireNoOverlap(tapId, input);
     return this.schedules.create(tapId, input, this.clock.now());
   }
 
   replace(tapId: TapId, id: ScheduleId, input: ScheduleInput): Schedule {
-    this.requireTap(tapId);
+    this.requireChangeable(tapId);
     if (!this.schedules.find(tapId, id)) throw scheduleNotFound(tapId, id);
     this.requireNoOverlap(tapId, input, id);
     const updated = this.schedules.update(tapId, id, input, this.clock.now());
@@ -64,19 +81,15 @@ export class ScheduleService {
   }
 
   setEnabled(tapId: TapId, id: ScheduleId, enabled: boolean): Schedule {
-    this.requireTap(tapId);
+    this.requireChangeable(tapId);
     const updated = this.schedules.update(tapId, id, { enabled }, this.clock.now());
     if (!updated) throw scheduleNotFound(tapId, id);
     return updated;
   }
 
   delete(tapId: TapId, id: ScheduleId): void {
-    this.requireTap(tapId);
+    this.requireChangeable(tapId);
     if (!this.schedules.delete(tapId, id)) throw scheduleNotFound(tapId, id);
-  }
-
-  private requireTap(tapId: TapId): void {
-    if (!this.taps.find(tapId)) throw unknownTap(tapId);
   }
 
   /** Compares with enabled and disabled schedules, so enabling one never fails. */

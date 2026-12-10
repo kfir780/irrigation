@@ -7,6 +7,7 @@ import {
   type SseState,
 } from '@irrigation/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CLOCK_CHECK_INTERVAL_MS } from './clock-sync.js';
 import { EventRepository } from './repositories/events.js';
 import { HEARTBEAT_MS } from './routes/live.js';
 import { BOOT } from './testing/fake-transport.js';
@@ -90,6 +91,7 @@ describe('on connect', () => {
     expect(parseState(await read())).toEqual({
       online: true,
       active: true,
+      clockSynced: true,
       taps: [
         {
           tapId: 1,
@@ -108,7 +110,12 @@ describe('on connect', () => {
     async (active) => {
       api.system.setActive(active);
       const { read } = await connect();
-      expect(parseState(await read())).toEqual({ online: false, active, taps: [] });
+      expect(parseState(await read())).toEqual({
+        online: false,
+        active,
+        clockSynced: true,
+        taps: [],
+      });
     },
   );
 
@@ -260,4 +267,15 @@ describe('the connection', () => {
     expect(isClosed()).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+it('tells the browser when the clock gets synced', async () => {
+  await api.app.close();
+  let synced = false;
+  api = buildTestApi({ now: () => NOW }, { isClockSynced: () => synced });
+  const { read } = await connect();
+  expect(parseState(await read()).clockSynced).toBe(false);
+  synced = true;
+  vi.advanceTimersByTime(CLOCK_CHECK_INTERVAL_MS);
+  expect(parseState(await read()).clockSynced).toBe(true);
 });

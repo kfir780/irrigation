@@ -12,6 +12,7 @@ import {
   type TopicSpec,
 } from '@irrigation/contract';
 import type { FastifyBaseLogger } from 'fastify';
+import type { ClockJumps } from '../clock-jumps.js';
 import type { SystemRepository } from '../repositories/system.js';
 import type { DeviceMirror } from './mirror.js';
 import type { ScheduleRun, SentCommands } from './sent-commands.js';
@@ -37,6 +38,8 @@ export interface DeviceListener {
   /** The device reported its state or status, or the broker was lost. */
   stateChanged?(): void;
   commandRejected?(rejected: RejectedCommand): void;
+  /** The computer's clock jumped, so every end time from before is wrong. */
+  clockJumped?(): void;
 }
 
 function parseJson(text: string): unknown {
@@ -56,6 +59,7 @@ export class DeviceGateway {
     private readonly mirror: DeviceMirror,
     private readonly system: SystemRepository,
     readonly sent: SentCommands,
+    private readonly clockJumps: ClockJumps,
     private readonly newCommandId: () => CommandId,
     private readonly log: FastifyBaseLogger,
   ) {}
@@ -78,7 +82,10 @@ export class DeviceGateway {
     return commandId;
   }
 
-  /** The retained state has an outdated remainingSec, so ask for a fresh one (DESIGN.md §4). */
+  /**
+   * Asks for a fresh state (DESIGN.md §4): the retained one has an outdated remainingSec, and
+   * end times are wrong after the clock jumps.
+   */
   private requestReport(): void {
     const command: ReportCommand = { commandId: this.newCommandId() };
     this.publishCommand(TOPICS.cmdReport, command);
@@ -97,6 +104,14 @@ export class DeviceGateway {
 
   private notifyStateChanged(): void {
     this.notify((listener) => listener.stateChanged?.());
+  }
+
+  private handleClockJump(jumpMs: number): void {
+    this.mirror.forgetTimes();
+    this.sent.clockJumped(jumpMs);
+    this.notify((listener) => listener.clockJumped?.());
+    this.notifyStateChanged();
+    this.requestReport();
   }
 
   /** Returns false if the message does not follow the contract. */
@@ -160,6 +175,9 @@ export class DeviceGateway {
   }
 
   start(): void {
+    this.clockJumps.onJump((jumpMs) => {
+      this.handleClockJump(jumpMs);
+    });
     this.transport.start(DEVICE_TOPICS, {
       connected: () => {
         this.sendActive();
@@ -170,6 +188,7 @@ export class DeviceGateway {
         this.notifyStateChanged();
       },
       message: (topic, text, retained) => {
+        this.clockJumps.check();
         if (!this.handle(topic, parseJson(text), retained)) {
           this.log.warn({ topic, text }, 'ignored invalid device message');
         }

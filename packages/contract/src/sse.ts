@@ -24,6 +24,8 @@ export const sseTapStateSchema = z.object({
 export const sseStateSchema = z.object({
   online: z.boolean(),
   active: z.boolean(),
+  /** False: the backend waits for the right time. Schedules do not run and cannot be changed. */
+  clockSynced: z.boolean(),
   taps: z.array(sseTapStateSchema),
 });
 
