@@ -16,8 +16,7 @@ export type Log = (message: string, data?: object) => void;
 
 /** The topics the device subscribes to. */
 export const COMMAND_TOPICS: readonly TopicSpec[] = [
-  TOPICS.cmdOpen,
-  TOPICS.cmdClose,
+  TOPICS.cmdTap,
   TOPICS.cmdActive,
   TOPICS.cmdReport,
 ];
@@ -27,7 +26,10 @@ export const ONLINE: DeviceStatus = { online: true };
 export const OFFLINE: DeviceStatus = { online: false };
 
 /** Without the contract's max: the device checks it itself, to answer DURATION_TOO_LONG. */
-const receivedOpenSchema = openCommandSchema.extend({ durationSec: z.number().int().min(1) });
+const receivedTapCommandSchema = z.discriminatedUnion('action', [
+  openCommandSchema.extend({ durationSec: z.number().int().min(1) }),
+  closeCommandSchema,
+]);
 
 function parseJson(text: string): unknown {
   try {
@@ -51,13 +53,10 @@ export class DeviceMessages {
   /** Undefined if the message is not a valid command. */
   private run(topic: string, payload: unknown): CommandResult | { outcome: 'report' } | undefined {
     switch (topic) {
-      case TOPICS.cmdOpen.topic: {
-        const { data } = receivedOpenSchema.safeParse(payload);
-        return data && this.device.open(data);
-      }
-      case TOPICS.cmdClose.topic: {
-        const { data } = closeCommandSchema.safeParse(payload);
-        return data && this.device.close(data);
+      case TOPICS.cmdTap.topic: {
+        const { data } = receivedTapCommandSchema.safeParse(payload);
+        if (!data) return undefined;
+        return data.action === 'open' ? this.device.open(data) : this.device.close(data);
       }
       case TOPICS.cmdActive.topic: {
         const { data } = activeCommandSchema.safeParse(payload);

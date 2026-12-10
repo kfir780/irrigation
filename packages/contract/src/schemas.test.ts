@@ -20,12 +20,11 @@ import {
 import { ERROR_CODES, errorResponseSchema, scheduleOverlapErrorSchema } from './errors.js';
 import {
   activeCommandSchema,
-  closeCommandSchema,
   commandRejectionSchema,
   deviceStateSchema,
   deviceStatusSchema,
-  openCommandSchema,
   reportCommandSchema,
+  tapCommandSchema,
 } from './mqtt.js';
 import {
   daysSchema,
@@ -63,9 +62,8 @@ describe('constants', () => {
 });
 
 describe('TOPICS', () => {
-  it('never retains commands open/close/report or rejection events', () => {
-    expect(TOPICS.cmdOpen.retain).toBe(false);
-    expect(TOPICS.cmdClose.retain).toBe(false);
+  it('never retains commands tap/report or rejection events', () => {
+    expect(TOPICS.cmdTap.retain).toBe(false);
     expect(TOPICS.cmdReport.retain).toBe(false);
     expect(TOPICS.eventRejected.retain).toBe(false);
   });
@@ -84,8 +82,7 @@ describe('TOPICS', () => {
 
   it('uses the topic names from DESIGN.md §4', () => {
     expect(Object.values(TOPICS).map((spec) => spec.topic)).toEqual([
-      'irrigation/cmd/open',
-      'irrigation/cmd/close',
+      'irrigation/cmd/tap',
       'irrigation/cmd/active',
       'irrigation/cmd/report',
       'irrigation/state',
@@ -284,9 +281,16 @@ describe('errors', () => {
 describe('MQTT payloads', () => {
   it('accepts open, close and active commands', () => {
     expect(
-      openCommandSchema.safeParse({ commandId: COMMAND_ID, tapId: 1, durationSec: 600 }).success,
+      tapCommandSchema.safeParse({
+        commandId: COMMAND_ID,
+        action: 'open',
+        tapId: 1,
+        durationSec: 600,
+      }).success,
     ).toBe(true);
-    expect(closeCommandSchema.safeParse({ commandId: COMMAND_ID, tapId: 1 }).success).toBe(true);
+    expect(
+      tapCommandSchema.safeParse({ commandId: COMMAND_ID, action: 'close', tapId: 1 }).success,
+    ).toBe(true);
     expect(activeCommandSchema.safeParse({ commandId: COMMAND_ID, active: true }).success).toBe(
       true,
     );
@@ -298,20 +302,27 @@ describe('MQTT payloads', () => {
   });
 
   it('requires a duration on every open, up to the command max', () => {
-    const base = { commandId: COMMAND_ID, tapId: 1 };
-    expect(openCommandSchema.safeParse(base).success).toBe(false);
-    expect(openCommandSchema.safeParse({ ...base, durationSec: 0 }).success).toBe(false);
+    const base = { commandId: COMMAND_ID, action: 'open', tapId: 1 };
+    expect(tapCommandSchema.safeParse(base).success).toBe(false);
+    expect(tapCommandSchema.safeParse({ ...base, durationSec: 0 }).success).toBe(false);
     expect(
-      openCommandSchema.safeParse({ ...base, durationSec: COMMAND_MAX_DURATION_SEC }).success,
+      tapCommandSchema.safeParse({ ...base, durationSec: COMMAND_MAX_DURATION_SEC }).success,
     ).toBe(true);
     expect(
-      openCommandSchema.safeParse({ ...base, durationSec: COMMAND_MAX_DURATION_SEC + 1 }).success,
+      tapCommandSchema.safeParse({ ...base, durationSec: COMMAND_MAX_DURATION_SEC + 1 }).success,
     ).toBe(false);
   });
 
+  it('requires the action open or close', () => {
+    const base = { commandId: COMMAND_ID, tapId: 1, durationSec: 600 };
+    expect(tapCommandSchema.safeParse(base).success).toBe(false);
+    expect(tapCommandSchema.safeParse({ ...base, action: 'toggle' }).success).toBe(false);
+  });
+
   it('requires a UUID commandId and a positive tapId', () => {
-    expect(closeCommandSchema.safeParse({ commandId: 'cmd-1', tapId: 1 }).success).toBe(false);
-    expect(closeCommandSchema.safeParse({ commandId: COMMAND_ID, tapId: 0 }).success).toBe(false);
+    const close = { commandId: COMMAND_ID, action: 'close', tapId: 1 };
+    expect(tapCommandSchema.safeParse({ ...close, commandId: 'cmd-1' }).success).toBe(false);
+    expect(tapCommandSchema.safeParse({ ...close, tapId: 0 }).success).toBe(false);
   });
 
   it('accepts full device state, with remainingSec on open taps', () => {

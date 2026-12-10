@@ -51,7 +51,7 @@ export class SimulatedDevice {
   }
 
   /** Sets the tap's remaining time to durationSec, also if it is already open. */
-  open({ commandId, tapId, durationSec }: OpenCommand): CommandResult {
+  open({ commandId, tapId, durationSec }: Omit<OpenCommand, 'action'>): CommandResult {
     if (!this.tapIds.includes(tapId)) return rejected(commandId, REJECTION_REASONS.UNKNOWN_TAP);
     if (durationSec > COMMAND_MAX_DURATION_SEC) {
       return rejected(commandId, REJECTION_REASONS.DURATION_TOO_LONG);
@@ -62,7 +62,7 @@ export class SimulatedDevice {
     return CHANGED;
   }
 
-  close({ commandId, tapId }: CloseCommand): CommandResult {
+  close({ commandId, tapId }: Omit<CloseCommand, 'action'>): CommandResult {
     if (!this.tapIds.includes(tapId)) return rejected(commandId, REJECTION_REASONS.UNKNOWN_TAP);
     return this.closesAt.delete(tapId) ? CHANGED : UNCHANGED;
   }

@@ -88,7 +88,7 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 ## Safety rules (do not break)
 
 - Every open carries a duration. There is no open-without-limit (manual max 3 hours).
-- `irrigation/cmd/open` and `cmd/close` are **never retained**.
+- `irrigation/cmd/tap` (open and close) is **never retained**.
 - The main tap is derived on the ESP32, never commanded.
 - The ESP32 closes all relays on boot (fail closed), enforces its own timers and limits, and runs with the hardware watchdog enabled.
 - While the ESP32 is offline, commands return 409 `DEVICE_OFFLINE`.

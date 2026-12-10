@@ -1,9 +1,8 @@
 import {
-  closeCommandSchema,
   commandAcceptedSchema,
   errorResponseSchema,
   MANUAL_MAX_DURATION_SEC,
-  openCommandSchema,
+  tapCommandSchema,
   TOPICS,
 } from '@irrigation/contract';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -68,9 +67,9 @@ async function refused(response: ReturnType<typeof call>, statusCode: number, co
 describe('POST /taps/{id}/open', () => {
   it('sends the open and returns its commandId', async () => {
     const commandId = await accepted(open(600));
-    const payload = { commandId, tapId: 1, durationSec: 600 };
-    expect(api.transport.published).toEqual([{ spec: TOPICS.cmdOpen, payload }]);
-    expect(openCommandSchema.parse(payload)).toEqual(payload);
+    const payload = { commandId, action: 'open', tapId: 1, durationSec: 600 };
+    expect(api.transport.published).toEqual([{ spec: TOPICS.cmdTap, payload }]);
+    expect(tapCommandSchema.parse(payload)).toEqual(payload);
   });
 
   it('opens a closed tap whose last run was from a schedule', async () => {
@@ -129,9 +128,9 @@ describe('POST /taps/{id}/open', () => {
 describe('POST /taps/{id}/close', () => {
   it('sends the close and returns its commandId', async () => {
     const commandId = await accepted(close());
-    const payload = { commandId, tapId: 1 };
-    expect(api.transport.published).toEqual([{ spec: TOPICS.cmdClose, payload }]);
-    expect(closeCommandSchema.parse(payload)).toEqual(payload);
+    const payload = { commandId, action: 'close', tapId: 1 };
+    expect(api.transport.published).toEqual([{ spec: TOPICS.cmdTap, payload }]);
+    expect(tapCommandSchema.parse(payload)).toEqual(payload);
   });
 
   it('works during a scheduled run and while inactive', async () => {
