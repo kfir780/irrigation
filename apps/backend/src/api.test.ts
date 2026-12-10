@@ -93,8 +93,8 @@ describe('PATCH /taps/{id}', () => {
     await expectError(call('PATCH', '/taps/abc', { name: 'Lawn' }), 400, 'VALIDATION_ERROR');
   });
 
-  it('returns 400 UNKNOWN_TAP for a tap that does not exist', async () => {
-    await expectError(call('PATCH', '/taps/7', { name: 'Lawn' }), 400, 'UNKNOWN_TAP');
+  it('returns 404 UNKNOWN_TAP for a tap that does not exist', async () => {
+    await expectError(call('PATCH', '/taps/7', { name: 'Lawn' }), 404, 'UNKNOWN_TAP');
   });
 });
 
@@ -219,10 +219,10 @@ describe('schedule routes check the tap and the schedule', () => {
   });
 
   it.each([...requests, ['POST', input] as [Method, object]])(
-    '%s: 400 UNKNOWN_TAP for a tap that does not exist',
+    '%s: 404 UNKNOWN_TAP for a tap that does not exist',
     async (method, body) => {
       const url = method === 'POST' ? '/taps/7/schedules' : '/taps/7/schedules/1';
-      await expectError(call(method, url, body), 400, 'UNKNOWN_TAP');
+      await expectError(call(method, url, body), 404, 'UNKNOWN_TAP');
     },
   );
 });

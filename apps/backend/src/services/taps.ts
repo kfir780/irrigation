@@ -3,7 +3,7 @@ import { AppError } from '../errors.js';
 import type { TapRepository } from '../repositories/taps.js';
 
 export function unknownTap(id: TapId): AppError {
-  return new AppError(400, ERROR_CODES.UNKNOWN_TAP, `Tap ${String(id)} does not exist`);
+  return new AppError(404, ERROR_CODES.UNKNOWN_TAP, `Tap ${String(id)} does not exist`);
 }
 
 export class TapService {
