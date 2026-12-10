@@ -17,7 +17,10 @@ interface TestApiOptions {
   readonly monotonicMs?: () => number;
 }
 
-/** The whole API with an in-memory database and a fake broker connection. */
+/**
+ * The whole API with an in-memory database and a fake broker connection. The scheduler's
+ * timer is not started: call scheduler.tick().
+ */
 export function buildTestApi(
   clock: Clock,
   { isClockSynced = () => true, monotonicMs = () => clock.now().getTime() }: TestApiOptions = {},
@@ -43,8 +46,8 @@ export function buildTestApi(
     clockSync.stop();
     db.$client.close();
   });
-  registerApi(app, { db, clock, clockSync, clockJumps, mirror, gateway });
+  const { scheduler } = registerApi(app, { db, clock, clockSync, clockJumps, mirror, gateway });
   clockSync.start();
   gateway.start();
-  return { app, db, transport, system, mirror, gateway };
+  return { app, db, transport, system, mirror, gateway, scheduler };
 }

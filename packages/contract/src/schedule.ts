@@ -48,8 +48,15 @@ export const scheduleSchema = scheduleInputSchema.extend({
   updatedAt: utcDateTimeSchema,
 });
 
-export const scheduleListSchema = z.array(scheduleSchema);
+/** A schedule as the API returns it. */
+export const scheduleResponseSchema = scheduleSchema.extend({
+  /** When it starts next. Null if it is disabled, or while the clock is not synced. */
+  nextRunAt: utcDateTimeSchema.nullable(),
+});
+
+export const scheduleListSchema = z.array(scheduleResponseSchema);
 
 export type ScheduleInput = z.infer<typeof scheduleInputSchema>;
 export type SchedulePatch = z.infer<typeof schedulePatchSchema>;
 export type Schedule = z.infer<typeof scheduleSchema>;
+export type ScheduleResponse = z.infer<typeof scheduleResponseSchema>;

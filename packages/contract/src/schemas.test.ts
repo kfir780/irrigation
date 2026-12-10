@@ -31,6 +31,7 @@ import {
   scheduleDurationSecSchema,
   scheduleInputSchema,
   schedulePatchSchema,
+  scheduleResponseSchema,
   scheduleSchema,
   startTimeSchema,
 } from './schedule.js';
@@ -153,6 +154,10 @@ describe('schedule bodies and responses', () => {
     expect(scheduleSchema.safeParse({ ...schedule, createdAt: '2026-12-06 16:57' }).success).toBe(
       false,
     );
+    for (const nextRunAt of [NOW, null]) {
+      expect(scheduleResponseSchema.parse({ ...schedule, nextRunAt }).nextRunAt).toBe(nextRunAt);
+    }
+    expect(scheduleResponseSchema.safeParse(schedule).success).toBe(false);
   });
 });
 

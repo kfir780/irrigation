@@ -3,7 +3,7 @@ import {
   scheduleListSchema,
   scheduleParamsSchema,
   schedulePatchSchema,
-  scheduleSchema,
+  scheduleResponseSchema,
   tapParamsSchema,
 } from '@irrigation/contract';
 import type { App } from '../app.js';
@@ -21,7 +21,7 @@ export function registerScheduleRoutes(app: App, schedules: ScheduleService): vo
       schema: {
         params: tapParamsSchema,
         body: scheduleInputSchema,
-        response: { 201: scheduleSchema },
+        response: { 201: scheduleResponseSchema },
       },
     },
     (request, reply) => {
@@ -36,7 +36,7 @@ export function registerScheduleRoutes(app: App, schedules: ScheduleService): vo
       schema: {
         params: scheduleParamsSchema,
         body: scheduleInputSchema,
-        response: { 200: scheduleSchema },
+        response: { 200: scheduleResponseSchema },
       },
     },
     (request) => schedules.replace(request.params.id, request.params.sid, request.body),
@@ -48,7 +48,7 @@ export function registerScheduleRoutes(app: App, schedules: ScheduleService): vo
       schema: {
         params: scheduleParamsSchema,
         body: schedulePatchSchema,
-        response: { 200: scheduleSchema },
+        response: { 200: scheduleResponseSchema },
       },
     },
     (request) => schedules.setEnabled(request.params.id, request.params.sid, request.body.enabled),

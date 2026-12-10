@@ -1,10 +1,15 @@
-import type { CommandId, ScheduleId, TapCommand, TapId } from '@irrigation/contract';
+import type { BootId, CommandId, ScheduleId, TapCommand, TapId } from '@irrigation/contract';
 import type { Clock } from '../clock.js';
 
 /** The schedule occurrence that an open belongs to (DESIGN.md §7). */
 export interface ScheduleRun {
   readonly scheduleId: ScheduleId;
   readonly occurrenceDate: string;
+}
+
+/** To compare occurrences, e.g. in a Set. */
+export function runKey({ scheduleId, occurrenceDate }: ScheduleRun): string {
+  return `${String(scheduleId)} ${occurrenceDate}`;
 }
 
 export interface SentCommand {
@@ -16,6 +21,8 @@ export interface SentCommand {
   readonly endsAt: Date | undefined;
   /** Undefined for a manual command. */
   readonly run: ScheduleRun | undefined;
+  /** The device's boot when it was sent. Undefined if not known. */
+  readonly bootId: BootId | undefined;
 }
 
 /** The device answers within a second. The rest is for a short loss of the broker. */
@@ -35,7 +42,7 @@ export class SentCommands {
     this.commands = this.commands.filter(({ sentAt }) => sentAt.getTime() >= oldest);
   }
 
-  add(command: TapCommand, run?: ScheduleRun): void {
+  add(command: TapCommand, bootId: BootId | undefined, run?: ScheduleRun): void {
     this.dropExpired();
     const { commandId, action, tapId } = command;
     const sentAt = this.clock.now();
@@ -43,7 +50,7 @@ export class SentCommands {
       command.action === 'open'
         ? new Date(sentAt.getTime() + command.durationSec * 1000)
         : undefined;
-    this.commands.push({ commandId, action, tapId, sentAt, endsAt, run });
+    this.commands.push({ commandId, action, tapId, sentAt, endsAt, run, bootId });
   }
 
   /** The tap's unanswered commands, in the order they were sent. */
@@ -90,9 +97,14 @@ export class SentCommands {
     }));
   }
 
-  /** The device booted at this moment, so it lost what was sent before and not answered. */
-  dropSentBefore(bootedAt: Date): void {
-    this.commands = this.commands.filter(({ sentAt }) => sentAt >= bootedAt);
+  /**
+   * The device lost what was sent before its boot and not answered. The boot time is only
+   * exact to a second, so a command sent during this same boot is always kept.
+   */
+  dropSentBefore(boot: { readonly bootId: BootId; readonly at: Date }): void {
+    this.commands = this.commands.filter(
+      ({ bootId, sentAt }) => bootId === boot.bootId || sentAt >= boot.at,
+    );
   }
 
   /** The device rejected the command. Returns it, if we know it. */
