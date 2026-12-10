@@ -1,5 +1,7 @@
 // Backend entry point: load config, build the app, open the DB, listen, shut down cleanly.
+import { registerApi } from './api.js';
 import { buildApp } from './app.js';
+import { systemClock } from './clock.js';
 import { ConfigError, loadConfig } from './config.js';
 import { openDatabase } from './db/database.js';
 
@@ -13,6 +15,7 @@ async function main(): Promise<void> {
   app.addHook('onClose', () => {
     db.$client.close();
   });
+  registerApi(app, { db, clock: systemClock });
 
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     app.log.info({ signal }, 'shutting down');

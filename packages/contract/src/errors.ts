@@ -5,7 +5,7 @@ import { daysSchema, scheduleDurationSecSchema, startTimeSchema } from './schedu
 export const errorCodeSchema = z.enum([
   /** 400: body, params or query failed validation. */
   'VALIDATION_ERROR',
-  /** 400: the tap in the path does not exist. */
+  /** 404: the tap in the path does not exist. */
   'UNKNOWN_TAP',
   /** 404: no such route. */
   'NOT_FOUND',
