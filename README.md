@@ -30,13 +30,30 @@ cp .env.example .env      # then fill in values
 pnpm dev                  # backend + web in watch mode
 ```
 
-To run the simulator (a fake ESP32), set the `MQTT_*` values in `.env`, start an MQTT broker,
-and run `pnpm --filter @irrigation/simulator dev`.
+## Run the broker, backend and simulator together
+
+The simulator is a fake ESP32, so no hardware is needed. You need Docker (on Windows, Docker
+Desktop must be running). Set `MQTT_USERNAME` and `MQTT_PASSWORD` in `.env` to any values; all
+three use them. Then use one terminal for each, in this order:
+
+```sh
+pnpm dev:broker                             # Mosquitto, on this computer only
+pnpm --filter @irrigation/backend dev       # or `pnpm dev`, to run the web app too
+pnpm --filter @irrigation/simulator dev
+```
+
+The backend logs `MQTT connected`, then `device status received` with `"online":true`. Stop the
+simulator (Ctrl+C) and it logs `"online":false`. Both reconnect by themselves if the broker
+restarts.
+
+If you change the username or password, restart all three. `docker compose -f
+docker-compose.dev.yml down -v` removes the stopped broker container.
 
 ## Scripts
 
 | Command                 | What it does                                   |
 | ----------------------- | ---------------------------------------------- |
+| `pnpm dev:broker`       | local Mosquitto in Docker, for development     |
 | `pnpm test`             | unit + API tests (fast, no network, no Docker) |
 | `pnpm test:integration` | integration tests (needs Docker for Mosquitto) |
 | `pnpm lint`             | ESLint                                         |

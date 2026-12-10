@@ -1,9 +1,14 @@
-// Backend entry point: load config, build the app, open the DB, listen, shut down cleanly.
+// Backend entry point: load config, build the app, open the DB, connect to MQTT, listen, shut down cleanly.
+import { randomUUID } from 'node:crypto';
 import { registerApi } from './api.js';
 import { buildApp } from './app.js';
 import { systemClock } from './clock.js';
 import { ConfigError, loadConfig } from './config.js';
 import { openDatabase } from './db/database.js';
+import { DeviceGateway } from './device/gateway.js';
+import { DeviceMirror } from './device/mirror.js';
+import { MqttTransport } from './device/transport.js';
+import { SystemRepository } from './repositories/system.js';
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
@@ -11,11 +16,20 @@ async function main(): Promise<void> {
 
   const db = openDatabase(config.dbPath);
   app.log.info({ dbPath: config.dbPath }, 'database ready');
+
+  const transport = new MqttTransport(config, app.log);
+  const mirror = new DeviceMirror(systemClock);
+  const system = new SystemRepository(db);
+  const gateway = new DeviceGateway(transport, mirror, system, randomUUID, app.log);
+
   // Runs on app.close(), after in-flight requests have finished.
-  app.addHook('onClose', () => {
+  app.addHook('onClose', async () => {
+    await transport.stop();
     db.$client.close();
   });
   registerApi(app, { db, clock: systemClock });
+  // Does not wait for the broker: schedules can be edited without it.
+  gateway.start();
 
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     app.log.info({ signal }, 'shutting down');

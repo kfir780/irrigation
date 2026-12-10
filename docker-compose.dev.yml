@@ -1,0 +1,23 @@
+# Local MQTT broker for development only: `pnpm dev:broker`.
+# Username and password come from .env (MQTT_USERNAME, MQTT_PASSWORD).
+name: irrigation-dev
+
+services:
+  mosquitto:
+    # Keep this version the same in development, integration tests and on the Pi.
+    image: eclipse-mosquitto:2.1.4-alpine
+    ports:
+      - '127.0.0.1:1883:1883' # This computer only.
+    environment:
+      MQTT_USERNAME: ${MQTT_USERNAME:?set it in .env}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?set it in .env}
+    volumes:
+      - ./docker/mosquitto/mosquitto.dev.conf:/mosquitto/config/mosquitto.conf:ro
+    command:
+      - sh
+      - -c
+      - |
+        rm -f /mosquitto/passwords
+        mosquitto_passwd -b -c /mosquitto/passwords "$$MQTT_USERNAME" "$$MQTT_PASSWORD"
+        chown mosquitto:mosquitto /mosquitto/passwords
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
