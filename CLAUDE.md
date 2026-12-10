@@ -26,7 +26,8 @@ apps/backend   apps/web   apps/simulator   packages/contract   firmware/
 - `pnpm test:integration`: integration tests (needs Docker for Mosquitto)
 - `pnpm lint` / `pnpm typecheck` / `pnpm format` / `pnpm format:check`
 - `pnpm build`: build all workspaces
-- `pnpm dev`: run backend + web locally
+- `pnpm dev`: run backend + web locally (needs a broker for device state)
+- `pnpm dev:broker`: run a local Mosquitto in Docker, for development only
 - `pnpm --filter @irrigation/backend db:generate --name <name>`: add a migration after changing the Drizzle schema
 - `pnpm --filter <name> <script>`: run a script in one workspace
 

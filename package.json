@@ -12,6 +12,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "dev": "pnpm --parallel --filter @irrigation/backend --filter @irrigation/web dev",
+    "dev:broker": "docker compose -f docker-compose.dev.yml up",
     "test": "vitest run",
     "test:integration": "vitest run -c vitest.integration.config.ts --passWithNoTests",
     "lint": "eslint .",
