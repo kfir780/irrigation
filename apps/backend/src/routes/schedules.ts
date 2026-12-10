@@ -8,14 +8,15 @@ import {
 } from '@irrigation/contract';
 import type { App } from '../app.js';
 import type { ScheduleService } from '../services/schedules.js';
+import { SCHEDULES_URL, TAP_SCHEDULES_URL } from './paths.js';
 
 export function registerScheduleRoutes(app: App, schedules: ScheduleService): void {
-  app.get('/schedules', { schema: { response: { 200: scheduleListSchema } } }, () =>
+  app.get(SCHEDULES_URL, { schema: { response: { 200: scheduleListSchema } } }, () =>
     schedules.list(),
   );
 
   app.post(
-    '/taps/:id/schedules',
+    TAP_SCHEDULES_URL,
     {
       schema: {
         params: tapParamsSchema,
@@ -30,7 +31,7 @@ export function registerScheduleRoutes(app: App, schedules: ScheduleService): vo
   );
 
   app.put(
-    '/taps/:id/schedules/:sid',
+    `${TAP_SCHEDULES_URL}/:sid`,
     {
       schema: {
         params: scheduleParamsSchema,
@@ -42,7 +43,7 @@ export function registerScheduleRoutes(app: App, schedules: ScheduleService): vo
   );
 
   app.patch(
-    '/taps/:id/schedules/:sid',
+    `${TAP_SCHEDULES_URL}/:sid`,
     {
       schema: {
         params: scheduleParamsSchema,
@@ -54,7 +55,7 @@ export function registerScheduleRoutes(app: App, schedules: ScheduleService): vo
   );
 
   app.delete(
-    '/taps/:id/schedules/:sid',
+    `${TAP_SCHEDULES_URL}/:sid`,
     { schema: { params: scheduleParamsSchema } },
     (request, reply) => {
       schedules.delete(request.params.id, request.params.sid);
