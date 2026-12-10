@@ -2,6 +2,9 @@
 export const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
 export type Day = (typeof DAYS)[number];
 
+/** Schedule days and start times are local time in this zone, wherever the code runs. */
+export const SCHEDULE_TIMEZONE = 'Asia/Jerusalem';
+
 /** Local wall-clock `HH:mm`, 00:00 to 23:59. Groups: hours, minutes. */
 export const START_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
