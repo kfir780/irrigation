@@ -76,7 +76,7 @@ describe.each([
   it('an open does not shorten a run: it waits for the fresh report it asks for', async () => {
     report(600);
     jump(jumpSec);
-    expect(await open(60)).toBe('DEVICE_OFFLINE');
+    expect(await open(60)).toBe('TAP_STATE_UNKNOWN');
     expect(sent()).toEqual([]);
     expect(reportRequests()).toBe(1);
 

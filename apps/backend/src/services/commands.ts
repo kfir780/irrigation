@@ -7,8 +7,8 @@ import type { TapRepository } from '../repositories/taps.js';
 import type { TapOpener } from './tap-opener.js';
 import { unknownTap } from './taps.js';
 
-function deviceOffline(message = 'The irrigation device is offline'): AppError {
-  return new AppError(409, ERROR_CODES.DEVICE_OFFLINE, message);
+function deviceOffline(): AppError {
+  return new AppError(409, ERROR_CODES.DEVICE_OFFLINE, 'The irrigation device is offline');
 }
 
 /**
@@ -53,7 +53,11 @@ export class CommandService {
       );
     }
     if (tap.open && !tap.endsAt) {
-      throw deviceOffline('The irrigation device has not reported its time left yet');
+      throw new AppError(
+        409,
+        ERROR_CODES.TAP_STATE_UNKNOWN,
+        `The time left of tap ${String(tapId)} is being updated, try again in a moment`,
+      );
     }
     return this.requireSent(this.opener.open(tapId, durationSec));
   }
