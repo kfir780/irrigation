@@ -2,7 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from './config.js';
 
 /** The variables without a default. */
-const required = { DB_PATH: './data/test.db' };
+const required = {
+  DB_PATH: './data/test.db',
+  MQTT_URL: 'mqtt://localhost:1883',
+  MQTT_USERNAME: 'user',
+  MQTT_PASSWORD: 'test',
+};
+const requiredConfig = {
+  dbPath: './data/test.db',
+  mqttUrl: 'mqtt://localhost:1883',
+  mqttUsername: 'user',
+  mqttPassword: 'test',
+};
 
 describe('loadConfig', () => {
   it('uses defaults when only the required variables are set', () => {
@@ -10,7 +21,7 @@ describe('loadConfig', () => {
       port: 8080,
       host: '0.0.0.0',
       logLevel: 'info',
-      dbPath: './data/test.db',
+      ...requiredConfig,
     });
   });
 
@@ -21,7 +32,7 @@ describe('loadConfig', () => {
       port: 3000,
       host: '127.0.0.1',
       logLevel: 'debug',
-      dbPath: './data/test.db',
+      ...requiredConfig,
     });
   });
 
@@ -43,9 +54,16 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...required, HOST: '' })).toThrow(ConfigError);
   });
 
-  it('requires DB_PATH', () => {
-    expect(() => loadConfig({})).toThrow(/DB_PATH/);
-    expect(() => loadConfig({ DB_PATH: '' })).toThrow(/DB_PATH/);
+  it.each(Object.keys(required))('requires %s', (name) => {
+    expect(() => loadConfig({ ...required, [name]: undefined })).toThrow(name);
+    expect(() => loadConfig({ ...required, [name]: '' })).toThrow(name);
+  });
+
+  it('rejects an MQTT_URL that is not an MQTT address', () => {
+    expect(() => loadConfig({ ...required, MQTT_URL: 'http://localhost:1883' })).toThrow(
+      'MQTT_URL',
+    );
+    expect(() => loadConfig({ ...required, MQTT_URL: 'localhost:1883' })).toThrow('MQTT_URL');
   });
 
   it('lists every invalid variable in one clear message', () => {

@@ -16,6 +16,9 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
   /** No default: a wrong path would silently start with an empty database. */
   DB_PATH: z.string().min(1),
+  MQTT_URL: z.url({ protocol: /^mqtts?$/, error: 'must be an mqtt:// or mqtts:// URL' }),
+  MQTT_USERNAME: z.string().min(1),
+  MQTT_PASSWORD: z.string().min(1),
 });
 
 export interface Config {
@@ -23,6 +26,9 @@ export interface Config {
   readonly host: string;
   readonly logLevel: (typeof LOG_LEVELS)[number];
   readonly dbPath: string;
+  readonly mqttUrl: string;
+  readonly mqttUsername: string;
+  readonly mqttPassword: string;
 }
 
 export class ConfigError extends Error {
@@ -41,6 +47,14 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     );
     throw new ConfigError(`Invalid configuration:\n${problems.join('\n')}`);
   }
-  const { PORT, HOST, LOG_LEVEL, DB_PATH } = result.data;
-  return { port: PORT, host: HOST, logLevel: LOG_LEVEL, dbPath: DB_PATH };
+  const { data } = result;
+  return {
+    port: data.PORT,
+    host: data.HOST,
+    logLevel: data.LOG_LEVEL,
+    dbPath: data.DB_PATH,
+    mqttUrl: data.MQTT_URL,
+    mqttUsername: data.MQTT_USERNAME,
+    mqttPassword: data.MQTT_PASSWORD,
+  };
 }
