@@ -12,6 +12,7 @@ import { registerLiveRoutes } from './routes/live.js';
 import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerTapRoutes } from './routes/taps.js';
 import { CommandService } from './services/commands.js';
+import { EventLog } from './services/event-log.js';
 import { LiveUpdates } from './services/live.js';
 import { ScheduleService } from './services/schedules.js';
 import { TapService } from './services/taps.js';
@@ -31,6 +32,7 @@ export function registerApi(app: App, { db, clock, mirror, gateway }: ApiDeps): 
   const events = new EventRepository(db);
 
   const live = new LiveUpdates(taps, system, events, mirror);
+  gateway.addListener(new EventLog(taps, system, events, mirror, gateway.sent, clock));
   gateway.addListener(live);
 
   registerTapRoutes(app, new TapService(taps, live));

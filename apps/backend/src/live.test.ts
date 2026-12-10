@@ -1,4 +1,5 @@
 import {
+  commandAcceptedSchema,
   SSE_EVENTS,
   sseCommandRejectedSchema,
   sseStateSchema,
@@ -89,7 +90,13 @@ describe('on connect', () => {
       online: true,
       active: true,
       taps: [
-        { tapId: 1, name: 'Tap 1', open: true, endsAt: '2026-12-10T04:10:00.000Z' },
+        {
+          tapId: 1,
+          name: 'Tap 1',
+          open: true,
+          source: 'manual',
+          endsAt: '2026-12-10T04:10:00.000Z',
+        },
         { tapId: 2, name: 'Tap 2', open: false },
       ],
     });
@@ -189,6 +196,26 @@ it('sends command-rejected with the commandId and reason', async () => {
     { event: SSE_EVENTS.commandRejected, data: { commandId, reason: 'SYSTEM_INACTIVE' } },
   ]);
   expect(sseCommandRejectedSchema.safeParse(events[0]?.data).success).toBe(true);
+});
+
+it('says which tap a rejected command was for', async () => {
+  api.system.setActive(true);
+  api.transport.receive(TOPICS.status, { online: true });
+  const { read } = await connect();
+  await read();
+  const opened = await api.app.inject({
+    method: 'POST',
+    url: '/taps/2/open',
+    payload: { durationSec: 60 },
+  });
+  const { commandId: sentId } = commandAcceptedSchema.parse(opened.json());
+  api.transport.receive(TOPICS.eventRejected, { commandId: sentId, reason: 'SYSTEM_INACTIVE' });
+  expect(parseEvents(await read())).toEqual([
+    {
+      event: SSE_EVENTS.commandRejected,
+      data: { commandId: sentId, tapId: 2, reason: 'SYSTEM_INACTIVE' },
+    },
+  ]);
 });
 
 describe('the connection', () => {

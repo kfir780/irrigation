@@ -196,6 +196,17 @@ describe('event repository', () => {
     expect(events.findLastOpened(1)).toEqual(last);
   });
 
+  it('finds the last opened or closed event of a tap, ignoring other types and taps', () => {
+    const events = new EventRepository(db);
+    expect(events.findLastChange(1)).toBeUndefined();
+    const opened = events.add({ ...run, type: 'opened' }, T1);
+    expect(events.findLastChange(1)).toEqual(opened);
+    const closed = events.add({ ...run, type: 'closed' }, T2);
+    events.add({ ...manual, type: 'rejected' }, T2);
+    events.add({ ...manual, tapId: 2 }, T2);
+    expect(events.findLastChange(1)).toEqual(closed);
+  });
+
   it('takes the last added event even if the clock went back', () => {
     const events = new EventRepository(db);
     events.add({ ...run, type: 'opened' }, T2);

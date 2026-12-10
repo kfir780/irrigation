@@ -40,6 +40,17 @@ export class EventRepository {
       .get();
   }
 
+  /** The tap's latest `opened` or `closed` event: whether it is open, according to the log. */
+  findLastChange(tapId: TapId): Event | undefined {
+    return this.db
+      .select()
+      .from(events)
+      .where(and(eq(events.tapId, tapId), inArray(events.type, ['opened', 'closed'])))
+      .orderBy(desc(events.id))
+      .limit(1)
+      .get();
+  }
+
   /**
    * The tap's latest `opened` event: for an open tap, it tells whether a
    * schedule or a person opened it, also after a backend restart. Latest by

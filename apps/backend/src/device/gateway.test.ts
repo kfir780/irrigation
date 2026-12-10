@@ -6,6 +6,7 @@ import { SystemRepository } from '../repositories/system.js';
 import { FakeTransport } from '../testing/fake-transport.js';
 import { DeviceGateway } from './gateway.js';
 import { DeviceMirror } from './mirror.js';
+import { SentCommands } from './sent-commands.js';
 
 const commandId = '3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00';
 
@@ -13,6 +14,7 @@ let db: Database;
 let system: SystemRepository;
 let transport: FakeTransport;
 let mirror: DeviceMirror;
+let gateway: DeviceGateway;
 let logs: Record<string, unknown>[];
 beforeEach(() => {
   logs = [];
@@ -25,8 +27,11 @@ beforeEach(() => {
   db = openDatabase(IN_MEMORY);
   system = new SystemRepository(db);
   transport = new FakeTransport();
-  mirror = new DeviceMirror({ now: () => new Date('2026-12-10T04:00:00.000Z') });
-  new DeviceGateway(transport, mirror, system, () => commandId, log).start();
+  const clock = { now: () => new Date('2026-12-10T04:00:00.000Z') };
+  mirror = new DeviceMirror(clock);
+  const sent = new SentCommands(clock);
+  gateway = new DeviceGateway(transport, mirror, system, sent, () => commandId, log);
+  gateway.start();
 });
 afterEach(() => {
   db.$client.close();
@@ -100,6 +105,36 @@ describe('device messages', () => {
         commandId,
         reason: 'SYSTEM_INACTIVE',
       }),
+    );
+  });
+
+  it('tells the listeners about a fresh state before the change, and not about a retained one', () => {
+    const calls: string[] = [];
+    for (const name of ['a', 'b']) {
+      gateway.addListener({
+        stateReported: () => calls.push(`${name} reported`),
+        stateChanged: () => calls.push(`${name} changed`),
+      });
+    }
+    receive(TOPICS.state, { active: true, taps: [] });
+    expect(calls).toEqual(['a reported', 'b reported', 'a changed', 'b changed']);
+    calls.length = 0;
+    receive(TOPICS.state, { active: true, taps: [] }, true);
+    expect(calls).toEqual(['a changed', 'b changed']);
+  });
+
+  it('logs a failing listener and still tells the next one', () => {
+    let told = false;
+    gateway.addListener({
+      stateChanged: () => {
+        throw new Error('disk full');
+      },
+    });
+    gateway.addListener({ stateChanged: () => (told = true) });
+    receive(TOPICS.status, { online: true });
+    expect(told).toBe(true);
+    expect(logs).toContainEqual(
+      expect.objectContaining({ level: 50, msg: 'handling a device message failed' }),
     );
   });
 

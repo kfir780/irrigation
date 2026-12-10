@@ -7,6 +7,7 @@ import { ConfigError, loadConfig } from './config.js';
 import { openDatabase } from './db/database.js';
 import { DeviceGateway } from './device/gateway.js';
 import { DeviceMirror } from './device/mirror.js';
+import { SentCommands } from './device/sent-commands.js';
 import { MqttTransport } from './device/transport.js';
 import { SystemRepository } from './repositories/system.js';
 
@@ -20,7 +21,8 @@ async function main(): Promise<void> {
   const transport = new MqttTransport(config, app.log);
   const mirror = new DeviceMirror(systemClock);
   const system = new SystemRepository(db);
-  const gateway = new DeviceGateway(transport, mirror, system, randomUUID, app.log);
+  const sent = new SentCommands(systemClock);
+  const gateway = new DeviceGateway(transport, mirror, system, sent, randomUUID, app.log);
 
   // Runs on app.close(), after in-flight requests have finished.
   app.addHook('onClose', async () => {

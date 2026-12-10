@@ -189,7 +189,14 @@ events      id, tap_id?, type (opened|closed|skipped|rejected),
 - The first migration also inserts the `system` row as **inactive**: a new installation opens nothing until someone activates it. Later restarts keep the saved value.
 - `events.schedule_id` is not a foreign key, so history survives deleting a schedule. Schedule ids are never reused.
 - Partial unique index on `(schedule_id, occurrence_date)` where `type IN ('opened', 'skipped')`: the DB guarantees one run per occurrence. Other events of a scheduled run (e.g. `closed`) may carry the same keys.
-- A tap closing without a pending close command (state diff) is logged as `closed / timeout`.
+- `opened` and `closed` are logged from what the ESP32 reports, by comparing each fresh state (not a retained one, which can be old) with the tap's last `opened` or `closed` event. So a tap that closed while the backend was down is logged at the next report.
+- Why a tap closed, the first that applies:
+  - `manual`: a close command was sent in the last 30 seconds and not answered yet. Kept in memory only.
+  - `system`: the saved mode (`system` row) is inactive. Not the reported mode: an ESP32 that lost its flash also reports inactive after a restart.
+  - `boot`: more than 5 seconds before the reported end time. Without a command, only an ESP32 restart does that.
+  - `timeout`: everything else, also when the end time is not known.
+- A `closed` event carries the `schedule_id` and `occurrence_date` of the open it ends.
+- `rejected` is logged with the tap and reason if the command was sent in the last 30 seconds; other rejections are only in the backend's log output.
 
 ### Overlap validation
 

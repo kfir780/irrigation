@@ -15,16 +15,27 @@ import {
 import type { FastifyBaseLogger } from 'fastify';
 import type { SystemRepository } from '../repositories/system.js';
 import type { DeviceMirror } from './mirror.js';
+import type { SentCommands } from './sent-commands.js';
 import type { Transport } from './transport.js';
 
 /** The topics the backend listens to (ESP32 → Pi, DESIGN.md §4). */
 const DEVICE_TOPICS: readonly TopicSpec[] = [TOPICS.state, TOPICS.status, TOPICS.eventRejected];
 
+export interface RejectedCommand extends CommandRejection {
+  /** Undefined if it is not a recent command of ours. */
+  readonly tapId: TapId | undefined;
+}
+
 /** Hears about the device's messages, after the mirror is updated. */
 export interface DeviceListener {
+  /**
+   * The device reported its state just now; a retained state does not count, since it can
+   * be old. Every listener hears this before any hears stateChanged().
+   */
+  stateReported?(): void;
   /** The device reported its state or status, or the broker was lost. */
-  stateChanged(): void;
-  commandRejected(rejection: CommandRejection): void;
+  stateChanged?(): void;
+  commandRejected?(rejected: RejectedCommand): void;
 }
 
 function parseJson(text: string): unknown {
@@ -43,6 +54,7 @@ export class DeviceGateway {
     private readonly transport: Transport,
     private readonly mirror: DeviceMirror,
     private readonly system: SystemRepository,
+    readonly sent: SentCommands,
     private readonly newCommandId: () => CommandId,
     private readonly log: FastifyBaseLogger,
   ) {}
@@ -65,8 +77,19 @@ export class DeviceGateway {
     this.publishCommand(TOPICS.cmdReport, command);
   }
 
+  /** A failing listener (e.g. disk full) must not stop the others, or the control of the taps. */
+  private notify(call: (listener: DeviceListener) => void): void {
+    for (const listener of this.listeners) {
+      try {
+        call(listener);
+      } catch (error) {
+        this.log.error({ err: error }, 'handling a device message failed');
+      }
+    }
+  }
+
   private notifyStateChanged(): void {
-    for (const listener of this.listeners) listener.stateChanged();
+    this.notify((listener) => listener.stateChanged?.());
   }
 
   /** Returns false if the message does not follow the contract. */
@@ -77,6 +100,7 @@ export class DeviceGateway {
         if (!data) return false;
         this.mirror.updateState(data, retained);
         this.log.info({ state: data, retained }, 'device state received');
+        if (!retained) this.notify((listener) => listener.stateReported?.());
         this.notifyStateChanged();
         return true;
       }
@@ -91,8 +115,9 @@ export class DeviceGateway {
       case TOPICS.eventRejected.topic: {
         const { data } = commandRejectionSchema.safeParse(payload);
         if (!data) return false;
-        this.log.warn(data, 'command rejected by the device');
-        for (const listener of this.listeners) listener.commandRejected(data);
+        const rejected = { ...data, tapId: this.sent.reject(data.commandId) };
+        this.log.warn(rejected, 'command rejected by the device');
+        this.notify((listener) => listener.commandRejected?.(rejected));
         return true;
       }
       default:
@@ -107,12 +132,16 @@ export class DeviceGateway {
   /** Sets the tap's time left to durationSec, also if that is shorter than now. */
   sendOpen(tapId: TapId, durationSec: number): CommandId | undefined {
     const command: OpenCommand = { commandId: this.newCommandId(), tapId, durationSec };
-    return this.publishCommand(TOPICS.cmdOpen, command);
+    const commandId = this.publishCommand(TOPICS.cmdOpen, command);
+    if (commandId !== undefined) this.sent.add(commandId, 'open', tapId);
+    return commandId;
   }
 
   sendClose(tapId: TapId): CommandId | undefined {
     const command: CloseCommand = { commandId: this.newCommandId(), tapId };
-    return this.publishCommand(TOPICS.cmdClose, command);
+    const commandId = this.publishCommand(TOPICS.cmdClose, command);
+    if (commandId !== undefined) this.sent.add(commandId, 'close', tapId);
+    return commandId;
   }
 
   /** The saved mode, retained. Also sent on every connect, to correct a broker that lost it. */
