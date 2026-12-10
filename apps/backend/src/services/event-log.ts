@@ -71,7 +71,7 @@ export class EventLog implements DeviceListener {
   stateReported(): void {
     const { active, taps, boot } = this.mirror.snapshot();
     if (!boot) return; // Not a fresh state.
-    this.sent.dropSentBefore(boot.at);
+    this.sent.dropSentBefore(boot);
 
     for (const tap of taps) {
       const { tapId, open, endsAt } = tap;

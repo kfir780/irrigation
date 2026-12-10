@@ -78,7 +78,9 @@ export class DeviceGateway {
 
   private publishTapCommand(command: TapCommand, run?: ScheduleRun): CommandId | undefined {
     const commandId = this.publishCommand(TOPICS.cmdTap, command);
-    if (commandId !== undefined) this.sent.add(command, run);
+    if (commandId !== undefined) {
+      this.sent.add(command, this.mirror.snapshot().boot?.bootId, run);
+    }
     return commandId;
   }
 

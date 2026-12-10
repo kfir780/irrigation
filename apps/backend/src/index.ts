@@ -1,4 +1,4 @@
-// Backend entry point: load config, build the app, open the DB, connect to MQTT, listen, shut down cleanly.
+// Backend entry point: load config, build the app, open the DB, connect to MQTT, start the scheduler, listen, shut down cleanly.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { registerApi } from './api.js';
@@ -42,18 +42,28 @@ async function main(): Promise<void> {
     app.log,
   );
 
+  const { scheduler } = registerApi(app, {
+    db,
+    clock: systemClock,
+    clockSync,
+    clockJumps,
+    mirror,
+    gateway,
+  });
+
   // Runs on app.close(), after in-flight requests have finished.
   app.addHook('onClose', async () => {
+    scheduler.stop();
     clockSync.stop();
     clockJumps.stop();
     await transport.stop();
     db.$client.close();
   });
-  registerApi(app, { db, clock: systemClock, clockSync, clockJumps, mirror, gateway });
   clockSync.start();
   clockJumps.start();
   // Does not wait for the broker: schedules can be edited without it.
   gateway.start();
+  scheduler.start();
 
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     app.log.info({ signal }, 'shutting down');

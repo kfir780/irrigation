@@ -5,13 +5,17 @@ import {
   type ScheduleId,
   type ScheduleInput,
   type ScheduleOverlapError,
+  type ScheduleResponse,
   type TapId,
 } from '@irrigation/contract';
 import type { Clock } from '../clock.js';
 import type { ClockSync } from '../clock-sync.js';
 import { AppError } from '../errors.js';
+import { runKey } from '../device/sent-commands.js';
+import type { EventRepository } from '../repositories/events.js';
 import type { ScheduleRepository } from '../repositories/schedules.js';
 import type { TapRepository } from '../repositories/taps.js';
+import { localDate, nextRunAt } from '../scheduler/occurrences.js';
 import { unknownTap } from './taps.js';
 
 function scheduleNotFound(tapId: TapId, id: ScheduleId): AppError {
@@ -42,6 +46,7 @@ export class ScheduleService {
   constructor(
     private readonly taps: TapRepository,
     private readonly schedules: ScheduleRepository,
+    private readonly events: EventRepository,
     private readonly clock: Clock,
     private readonly clockSync: ClockSync,
   ) {}
@@ -61,30 +66,43 @@ export class ScheduleService {
     }
   }
 
-  list(): Schedule[] {
-    return this.schedules.list();
+  /** Returns a function, so that a list reads the events only once. */
+  private nextRunAdder(): (schedule: Schedule) => ScheduleResponse {
+    const now = this.clock.now();
+    const synced = this.clockSync.isSynced(); // Without the right time, we do not know.
+    const attempted = new Set(this.events.listAttempted(localDate(now)).map(runKey));
+    return (schedule) => {
+      const isDone = (occurrenceDate: string) =>
+        attempted.has(runKey({ scheduleId: schedule.id, occurrenceDate }));
+      const next = synced ? nextRunAt(schedule, now, isDone) : undefined;
+      return { ...schedule, nextRunAt: next?.toISOString() ?? null };
+    };
   }
 
-  create(tapId: TapId, input: ScheduleInput): Schedule {
+  list(): ScheduleResponse[] {
+    return this.schedules.list().map(this.nextRunAdder());
+  }
+
+  create(tapId: TapId, input: ScheduleInput): ScheduleResponse {
     this.requireChangeable(tapId);
     this.requireNoOverlap(tapId, input);
-    return this.schedules.create(tapId, input, this.clock.now());
+    return this.nextRunAdder()(this.schedules.create(tapId, input, this.clock.now()));
   }
 
-  replace(tapId: TapId, id: ScheduleId, input: ScheduleInput): Schedule {
+  replace(tapId: TapId, id: ScheduleId, input: ScheduleInput): ScheduleResponse {
     this.requireChangeable(tapId);
     if (!this.schedules.find(tapId, id)) throw scheduleNotFound(tapId, id);
     this.requireNoOverlap(tapId, input, id);
     const updated = this.schedules.update(tapId, id, input, this.clock.now());
     if (!updated) throw scheduleNotFound(tapId, id);
-    return updated;
+    return this.nextRunAdder()(updated);
   }
 
-  setEnabled(tapId: TapId, id: ScheduleId, enabled: boolean): Schedule {
+  setEnabled(tapId: TapId, id: ScheduleId, enabled: boolean): ScheduleResponse {
     this.requireChangeable(tapId);
     const updated = this.schedules.update(tapId, id, { enabled }, this.clock.now());
     if (!updated) throw scheduleNotFound(tapId, id);
-    return updated;
+    return this.nextRunAdder()(updated);
   }
 
   delete(tapId: TapId, id: ScheduleId): void {

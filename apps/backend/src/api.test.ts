@@ -3,10 +3,10 @@ import {
   SCHEDULE_MAX_DURATION_SEC,
   scheduleListSchema,
   scheduleOverlapErrorSchema,
-  scheduleSchema,
+  scheduleResponseSchema,
   TAP_NAME_MAX_LENGTH,
   TOPICS,
-  type Schedule,
+  type ScheduleResponse,
   type ScheduleInput,
 } from '@irrigation/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,8 @@ import { buildTestApi } from './testing/test-api.js';
 
 const T1 = '2026-12-09T04:00:00.000Z';
 const T2 = '2026-12-09T05:30:00.000Z';
+/** T1 is Wednesday at 06:00 local time, so the next run is on Sunday. */
+const NEXT_RUN = '2026-12-13T04:00:00.000Z';
 
 const input: ScheduleInput = {
   days: ['SUN', 'WED'],
@@ -51,19 +53,22 @@ async function expectError(
   expect([actual, body.error]).toEqual([statusCode, code]);
 }
 
-async function create(tapId: number, changes: Partial<ScheduleInput> = {}): Promise<Schedule> {
+async function create(
+  tapId: number,
+  changes: Partial<ScheduleInput> = {},
+): Promise<ScheduleResponse> {
   const response = await call('POST', `/taps/${String(tapId)}/schedules`, { ...input, ...changes });
   expect(response.statusCode).toBe(201);
-  return scheduleSchema.parse(response.json());
+  return scheduleResponseSchema.parse(response.json());
 }
 
-async function listSchedules(): Promise<Schedule[]> {
+async function listSchedules(): Promise<ScheduleResponse[]> {
   const response = await call('GET', '/schedules');
   expect(response.statusCode).toBe(200);
   return scheduleListSchema.parse(response.json());
 }
 
-const urlOf = (schedule: Schedule, tapId = schedule.tapId) =>
+const urlOf = (schedule: ScheduleResponse, tapId = schedule.tapId) =>
   `/taps/${String(tapId)}/schedules/${String(schedule.id)}`;
 
 describe('GET /taps', () => {
@@ -99,7 +104,14 @@ describe('PATCH /taps/{id}', () => {
 describe('POST /taps/{id}/schedules', () => {
   it('creates a schedule, stamped with the clock', async () => {
     const created = await create(2);
-    expect(created).toEqual({ id: created.id, tapId: 2, ...input, createdAt: T1, updatedAt: T1 });
+    expect(created).toEqual({
+      id: created.id,
+      tapId: 2,
+      ...input,
+      createdAt: T1,
+      updatedAt: T1,
+      nextRunAt: NEXT_RUN,
+    });
     expect(await listSchedules()).toEqual([created]);
   });
 
@@ -157,7 +169,7 @@ describe('PUT /taps/{id}/schedules/{sid}', () => {
     const next = { ...input, startTime: '06:10', enabled: false };
     const response = await call('PUT', urlOf(created), next);
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ ...created, ...next, updatedAt: T2 });
+    expect(response.json()).toEqual({ ...created, ...next, updatedAt: T2, nextRunAt: null });
     expect(await listSchedules()).toEqual([response.json()]);
   });
 
@@ -180,7 +192,12 @@ describe('PATCH /taps/{id}/schedules/{sid}', () => {
     now = T2;
     const disabled = await call('PATCH', urlOf(created), { enabled: false });
     expect(disabled.statusCode).toBe(200);
-    expect(disabled.json()).toEqual({ ...created, enabled: false, updatedAt: T2 });
+    expect(disabled.json()).toEqual({
+      ...created,
+      enabled: false,
+      updatedAt: T2,
+      nextRunAt: null,
+    });
     const enabled = await call('PATCH', urlOf(created), { enabled: true });
     expect(enabled.json()).toEqual({ ...created, updatedAt: T2 });
   });
@@ -228,14 +245,17 @@ describe('schedule routes check the tap and the schedule', () => {
 describe('while the clock is not synced', () => {
   let synced: boolean;
   let api: ReturnType<typeof buildTestApi>;
-  let schedule: Schedule;
+  let schedule: ScheduleResponse;
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     await app.close();
     synced = false;
     api = buildTestApi({ now: () => new Date(now) }, { isClockSynced: () => synced });
     app = api.app;
-    schedule = new ScheduleRepository(api.db).create(1, input, new Date(T1));
+    schedule = {
+      ...new ScheduleRepository(api.db).create(1, input, new Date(T1)),
+      nextRunAt: null, // Not known without the right time.
+    };
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -272,6 +292,9 @@ describe('while the clock is not synced', () => {
     sync();
     now = T2;
     const response = await call('PATCH', urlOf(schedule), { enabled: false });
-    expect(scheduleSchema.parse(response.json())).toMatchObject({ enabled: false, updatedAt: T2 });
+    expect(scheduleResponseSchema.parse(response.json())).toMatchObject({
+      enabled: false,
+      updatedAt: T2,
+    });
   });
 });

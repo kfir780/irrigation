@@ -1,7 +1,8 @@
 import type { ScheduleId, TapId } from '@irrigation/contract';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import { events } from '../db/schema.js';
+import type { ScheduleRun } from '../device/sent-commands.js';
 
 export type Event = typeof events.$inferSelect;
 export type NewEvent = Omit<typeof events.$inferInsert, 'id' | 'at'>;
@@ -38,6 +39,26 @@ export class EventRepository {
         ),
       )
       .get();
+  }
+
+  /**
+   * The occurrences from this local date on that must not be started anymore: they ran, were
+   * skipped, or the device rejected them.
+   */
+  listAttempted(fromDate: string): ScheduleRun[] {
+    return this.db
+      .select({ scheduleId: events.scheduleId, occurrenceDate: events.occurrenceDate })
+      .from(events)
+      .where(
+        and(
+          gte(events.occurrenceDate, fromDate),
+          inArray(events.type, ['opened', 'skipped', 'rejected']),
+        ),
+      )
+      .all()
+      .flatMap(({ scheduleId, occurrenceDate }) =>
+        scheduleId === null || occurrenceDate === null ? [] : [{ scheduleId, occurrenceDate }],
+      );
   }
 
   /** The tap's latest `opened` or `closed` event: whether it is open, according to the log. */

@@ -13,6 +13,7 @@ import { registerCommandRoutes } from './routes/commands.js';
 import { registerLiveRoutes } from './routes/live.js';
 import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerTapRoutes } from './routes/taps.js';
+import { Scheduler } from './scheduler/scheduler.js';
 import { CommandService } from './services/commands.js';
 import { EventLog } from './services/event-log.js';
 import { LiveUpdates } from './services/live.js';
@@ -29,11 +30,14 @@ export interface ApiDeps {
   readonly gateway: DeviceGateway;
 }
 
-/** Connect the layers and add the REST API (DESIGN.md §5) to the app. */
+/**
+ * Connect the layers and add the REST API (DESIGN.md §5) to the app. Returns the scheduler,
+ * which the caller starts and stops.
+ */
 export function registerApi(
   app: App,
   { db, clock, clockSync, clockJumps, mirror, gateway }: ApiDeps,
-): void {
+): { readonly scheduler: Scheduler } {
   const taps = new TapRepository(db);
   const schedules = new ScheduleRepository(db);
   const system = new SystemRepository(db);
@@ -43,12 +47,30 @@ export function registerApi(
   const live = new LiveUpdates(taps, system, events, mirror, clockSync, clockJumps);
   gateway.addListener(new EventLog(taps, events, mirror, gateway.sent, clock));
   gateway.addListener(live);
+
+  const scheduler = new Scheduler(
+    schedules,
+    system,
+    events,
+    mirror,
+    gateway,
+    opener,
+    clockSync,
+    clockJumps,
+    app.log,
+  );
+  gateway.addListener(scheduler); // After the event log, which saves the opens it waits for.
+
   clockSync.onSynced(() => {
     live.stateChanged();
   });
+  clockSync.onSynced(() => {
+    scheduler.tick();
+  });
 
   registerTapRoutes(app, new TapService(taps, live));
-  registerScheduleRoutes(app, new ScheduleService(taps, schedules, clock, clockSync));
+  registerScheduleRoutes(app, new ScheduleService(taps, schedules, events, clock, clockSync));
   registerCommandRoutes(app, new CommandService(taps, system, mirror, gateway, opener));
   registerLiveRoutes(app, live);
+  return { scheduler };
 }

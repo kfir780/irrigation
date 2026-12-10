@@ -1,4 +1,4 @@
-import { DAYS, SCHEDULE_TIMEZONE, type ScheduleTiming } from '@irrigation/contract';
+import { DAYS, SCHEDULE_TIMEZONE, type Schedule, type ScheduleTiming } from '@irrigation/contract';
 import { DateTime } from 'luxon';
 
 /** One run of a schedule: the window [start, end). */
@@ -21,6 +21,13 @@ function localTime(date: string, time: string): DateTime {
   return first;
 }
 
+/** The local date (YYYY-MM-DD) of this moment, or of a number of days later. */
+export function localDate(at: Date, plusDays = 0): string {
+  return DateTime.fromJSDate(at, { zone: SCHEDULE_TIMEZONE })
+    .plus({ days: plusDays })
+    .toFormat('yyyy-MM-dd');
+}
+
 /** The occurrence that starts on this local date (YYYY-MM-DD), if the schedule has that day. */
 export function occurrenceOn(schedule: ScheduleTiming, date: string): Occurrence | undefined {
   const start = localTime(date, schedule.startTime);
@@ -33,8 +40,45 @@ export function occurrenceOn(schedule: ScheduleTiming, date: string): Occurrence
 
 /** The occurrence whose window contains this moment. It may have started yesterday. */
 export function occurrenceAt(schedule: ScheduleTiming, now: Date): Occurrence | undefined {
-  const today = DateTime.fromJSDate(now, { zone: SCHEDULE_TIMEZONE });
-  return [today, today.minus({ days: 1 })]
-    .map((day) => occurrenceOn(schedule, day.toFormat('yyyy-MM-dd')))
+  return [0, -1]
+    .map((days) => occurrenceOn(schedule, localDate(now, days)))
     .find((occurrence) => occurrence && occurrence.start <= now && now < occurrence.end);
+}
+
+/** The occurrences that started in the last days and are over, oldest first. */
+export function occurrencesEnded(
+  schedule: ScheduleTiming,
+  now: Date,
+  lookBackDays: number,
+): Occurrence[] {
+  return Array.from({ length: lookBackDays + 1 }, (_, i) => localDate(now, i - lookBackDays))
+    .map((date) => occurrenceOn(schedule, date))
+    .filter((occurrence) => occurrence !== undefined)
+    .filter(({ end }) => end <= now);
+}
+
+/**
+ * Only these occurrences count (DESIGN.md §7): creating, editing or enabling a schedule in
+ * the middle of its window does not start it.
+ */
+export function isAfterLastChange({ updatedAt }: Schedule, { start }: Occurrence): boolean {
+  return start > new Date(updatedAt);
+}
+
+/** Two weeks: a weekly schedule may already have run today. */
+const LOOK_AHEAD_DAYS = 14;
+
+/** The next start after now, if the schedule is enabled. `isDone` tells which dates already ran. */
+export function nextRunAt(
+  schedule: Schedule,
+  now: Date,
+  isDone: (date: string) => boolean,
+): Date | undefined {
+  if (!schedule.enabled) return undefined;
+  for (let days = 0; days <= LOOK_AHEAD_DAYS; days++) {
+    const next = occurrenceOn(schedule, localDate(now, days));
+    if (!next || next.start <= now || isDone(next.date)) continue;
+    if (isAfterLastChange(schedule, next)) return next.start;
+  }
+  return undefined;
 }
