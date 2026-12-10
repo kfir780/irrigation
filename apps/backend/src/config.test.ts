@@ -7,12 +7,14 @@ const required = {
   MQTT_URL: 'mqtt://localhost:1883',
   MQTT_USERNAME: 'user',
   MQTT_PASSWORD: 'test',
+  CLOCK_SYNC_FILE: '/run/systemd/timesync/synchronized',
 };
 const requiredConfig = {
   dbPath: './data/test.db',
   mqttUrl: 'mqtt://localhost:1883',
   mqttUsername: 'user',
   mqttPassword: 'test',
+  clockSyncFile: '/run/systemd/timesync/synchronized',
 };
 
 describe('loadConfig', () => {
@@ -64,6 +66,13 @@ describe('loadConfig', () => {
       'MQTT_URL',
     );
     expect(() => loadConfig({ ...required, MQTT_URL: 'localhost:1883' })).toThrow('MQTT_URL');
+  });
+
+  it('turns the clock check off only for CLOCK_SYNC_FILE=none', () => {
+    expect(loadConfig({ ...required, CLOCK_SYNC_FILE: 'none' }).clockSyncFile).toBeUndefined();
+    for (const CLOCK_SYNC_FILE of ['None', 'false', 'synchronized']) {
+      expect(() => loadConfig({ ...required, CLOCK_SYNC_FILE })).toThrow('CLOCK_SYNC_FILE');
+    }
   });
 
   it('lists every invalid variable in one clear message', () => {

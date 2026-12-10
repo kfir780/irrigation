@@ -5,11 +5,14 @@ import {
   scheduleOverlapErrorSchema,
   scheduleSchema,
   TAP_NAME_MAX_LENGTH,
+  TOPICS,
   type Schedule,
   type ScheduleInput,
 } from '@irrigation/contract';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from './app.js';
+import { CLOCK_CHECK_INTERVAL_MS } from './clock-sync.js';
+import { ScheduleRepository } from './repositories/schedules.js';
 import { buildTestApi } from './testing/test-api.js';
 
 const T1 = '2026-12-09T04:00:00.000Z';
@@ -220,4 +223,61 @@ describe('schedule routes check the tap and the schedule', () => {
       await expectError(call(method, url, body), 404, 'UNKNOWN_TAP');
     },
   );
+});
+
+describe('while the clock is not synced', () => {
+  let synced: boolean;
+  let api: ReturnType<typeof buildTestApi>;
+  let schedule: Schedule;
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    await app.close();
+    synced = false;
+    api = buildTestApi({ now: () => new Date(now) }, () => synced);
+    app = api.app;
+    schedule = new ScheduleRepository(api.db).create(1, input, new Date(T1));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const sync = () => {
+    synced = true;
+    vi.advanceTimersByTime(CLOCK_CHECK_INTERVAL_MS);
+  };
+
+  it.each<[Method, (url: string) => string, object?]>([
+    ['POST', () => '/taps/2/schedules', input],
+    ['PUT', (url) => url, { ...input, startTime: '18:00' }],
+    ['PATCH', (url) => url, { enabled: false }],
+    ['DELETE', (url) => url],
+  ])('%s of a schedule returns 409 and changes nothing', async (method, url, body) => {
+    await expectError(call(method, url(urlOf(schedule)), body), 409, 'CLOCK_NOT_SYNCED');
+    expect(await listSchedules()).toEqual([schedule]);
+  });
+
+  it('still returns 404 for an unknown tap', async () => {
+    await expectError(call('POST', '/taps/7/schedules', input), 404, 'UNKNOWN_TAP');
+  });
+
+  it('taps can still be opened, closed and renamed, and the system turned on', async () => {
+    api.transport.receive(TOPICS.status, { online: true });
+    const statusOf = async (response: ReturnType<typeof call>) => (await response).statusCode;
+    expect(await statusOf(call('PUT', '/system', { active: true }))).toBe(202);
+    expect(await statusOf(call('POST', '/taps/1/open', { durationSec: 60 }))).toBe(202);
+    expect(await statusOf(call('POST', '/taps/1/close'))).toBe(202);
+    expect(await statusOf(call('PATCH', '/taps/1', { name: 'Roses' }))).toBe(200);
+  });
+
+  it('schedules can be changed again after the sync', async () => {
+    sync();
+    now = T2;
+    const response = await call('PATCH', urlOf(schedule), { enabled: false });
+    expect(scheduleSchema.parse(response.json())).toMatchObject({ enabled: false, updatedAt: T2 });
+  });
+
+  it('asks the device for a fresh report at the sync, since the end times are wrong', () => {
+    api.transport.published.length = 0;
+    sync();
+    expect(api.transport.published.map(({ spec }) => spec)).toEqual([TOPICS.cmdReport]);
+  });
 });

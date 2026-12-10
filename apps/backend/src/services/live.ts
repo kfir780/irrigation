@@ -5,6 +5,7 @@ import {
   type SseState,
   type SseTapState,
 } from '@irrigation/contract';
+import type { ClockSync } from '../clock-sync.js';
 import type { DeviceListener, RejectedCommand } from '../device/gateway.js';
 import type { DeviceMirror, MirroredTap } from '../device/mirror.js';
 import type { EventRepository } from '../repositories/events.js';
@@ -26,6 +27,7 @@ export class LiveUpdates implements DeviceListener {
     private readonly system: SystemRepository,
     private readonly events: EventRepository,
     private readonly mirror: DeviceMirror,
+    private readonly clockSync: ClockSync,
   ) {}
 
   private describeTap({ tapId, open, endsAt }: MirroredTap, name: string): SseTapState {
@@ -43,6 +45,7 @@ export class LiveUpdates implements DeviceListener {
       data: {
         online,
         active: active ?? this.system.isActive(),
+        clockSynced: this.clockSync.isSynced(),
         taps: taps.map((tap) =>
           this.describeTap(tap, names.get(tap.tapId) ?? `Tap ${String(tap.tapId)}`),
         ),

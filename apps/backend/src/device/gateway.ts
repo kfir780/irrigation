@@ -78,8 +78,11 @@ export class DeviceGateway {
     return commandId;
   }
 
-  /** The retained state has an outdated remainingSec, so ask for a fresh one (DESIGN.md §4). */
-  private requestReport(): void {
+  /**
+   * Asks for a fresh state (DESIGN.md §4): the retained one has an outdated remainingSec, and
+   * end times are wrong after the clock jumps.
+   */
+  requestReport(): void {
     const command: ReportCommand = { commandId: this.newCommandId() };
     this.publishCommand(TOPICS.cmdReport, command);
   }

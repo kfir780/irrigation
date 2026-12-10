@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 /** A plain non-negative integer string ("8080"), the same strictness as path IDs. */
@@ -6,6 +7,9 @@ const portSchema = z
   .regex(/^\d+$/, 'must be a whole number')
   .transform(Number)
   .pipe(z.number().int().min(1).max(65_535));
+
+/** The CLOCK_SYNC_FILE that turns the check off. */
+const NO_CLOCK_CHECK = 'none';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
@@ -19,6 +23,10 @@ const envSchema = z.object({
   MQTT_URL: z.url({ protocol: /^mqtts?$/, error: 'must be an mqtt:// or mqtts:// URL' }),
   MQTT_USERNAME: z.string().min(1),
   MQTT_PASSWORD: z.string().min(1),
+  /** No default: without the check, a wrong clock would water at the wrong time. */
+  CLOCK_SYNC_FILE: z.string().refine((value) => value === NO_CLOCK_CHECK || isAbsolute(value), {
+    error: `must be an absolute path, or "${NO_CLOCK_CHECK}" to trust the clock`,
+  }),
 });
 
 export interface Config {
@@ -29,6 +37,8 @@ export interface Config {
   readonly mqttUrl: string;
   readonly mqttUsername: string;
   readonly mqttPassword: string;
+  /** Exists once the clock is synced. Undefined: always trust the clock. */
+  readonly clockSyncFile: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -56,5 +66,6 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     mqttUrl: data.MQTT_URL,
     mqttUsername: data.MQTT_USERNAME,
     mqttPassword: data.MQTT_PASSWORD,
+    clockSyncFile: data.CLOCK_SYNC_FILE === NO_CLOCK_CHECK ? undefined : data.CLOCK_SYNC_FILE,
   };
 }
