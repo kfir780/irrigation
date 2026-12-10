@@ -296,4 +296,5 @@ irrigation/
 - Confirm valves are non-latching and normally closed.
 - Check whether the relay board is active-low, and how it is powered relative to the ESP32.
 - Final max schedule duration.
+- **Clock of the Pi (handle with the scheduler):** the Pi has no RTC, so after a power cut without internet its clock is wrong until NTP corrects it, and schedules would run at the wrong time. The scheduler must not tick until the system clock is NTP-synced, and must report that it is waiting. Optional hardware fix later: an RTC module (e.g. DS3231).
 - v2: `/history` screen, PWA install, remote access via VPN, OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.
