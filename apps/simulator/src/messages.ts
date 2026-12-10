@@ -42,6 +42,30 @@ export class DeviceMessages {
     private readonly log: Log,
   ) {}
 
+  /** Undefined if the message is not a valid command. */
+  private run(topic: string, payload: unknown): CommandResult | undefined {
+    switch (topic) {
+      case TOPICS.cmdOpen.topic: {
+        const { data } = receivedOpenSchema.safeParse(payload);
+        return data && this.device.open(data);
+      }
+      case TOPICS.cmdClose.topic: {
+        const { data } = closeCommandSchema.safeParse(payload);
+        return data && this.device.close(data);
+      }
+      case TOPICS.cmdActive.topic: {
+        const { data } = activeCommandSchema.safeParse(payload);
+        return data && this.device.setActive(data);
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  private publishState(): void {
+    this.publish(TOPICS.state, this.device.state());
+  }
+
   /** Call once subscribed. State goes first, so it is current when the device appears online. */
   announce(): void {
     this.publishState();
@@ -66,29 +90,5 @@ export class DeviceMessages {
       this.log('time is up, tap closed');
       this.publishState();
     }
-  }
-
-  /** Undefined if the message is not a valid command. */
-  private run(topic: string, payload: unknown): CommandResult | undefined {
-    switch (topic) {
-      case TOPICS.cmdOpen.topic: {
-        const { data } = receivedOpenSchema.safeParse(payload);
-        return data && this.device.open(data);
-      }
-      case TOPICS.cmdClose.topic: {
-        const { data } = closeCommandSchema.safeParse(payload);
-        return data && this.device.close(data);
-      }
-      case TOPICS.cmdActive.topic: {
-        const { data } = activeCommandSchema.safeParse(payload);
-        return data && this.device.setActive(data);
-      }
-      default:
-        return undefined;
-    }
-  }
-
-  private publishState(): void {
-    this.publish(TOPICS.state, this.device.state());
   }
 }
