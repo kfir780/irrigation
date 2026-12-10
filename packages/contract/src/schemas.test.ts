@@ -25,6 +25,7 @@ import {
   deviceStateSchema,
   deviceStatusSchema,
   openCommandSchema,
+  reportCommandSchema,
 } from './mqtt.js';
 import {
   daysSchema,
@@ -61,9 +62,10 @@ describe('constants', () => {
 });
 
 describe('TOPICS', () => {
-  it('never retains commands open/close or rejection events', () => {
+  it('never retains commands open/close/report or rejection events', () => {
     expect(TOPICS.cmdOpen.retain).toBe(false);
     expect(TOPICS.cmdClose.retain).toBe(false);
+    expect(TOPICS.cmdReport.retain).toBe(false);
     expect(TOPICS.eventRejected.retain).toBe(false);
   });
 
@@ -84,6 +86,7 @@ describe('TOPICS', () => {
       'irrigation/cmd/open',
       'irrigation/cmd/close',
       'irrigation/cmd/active',
+      'irrigation/cmd/report',
       'irrigation/state',
       'irrigation/status',
       'irrigation/event/rejected',
@@ -286,6 +289,11 @@ describe('MQTT payloads', () => {
     expect(activeCommandSchema.safeParse({ commandId: COMMAND_ID, active: true }).success).toBe(
       true,
     );
+  });
+
+  it('accepts a report command, which needs a commandId', () => {
+    expect(reportCommandSchema.safeParse({ commandId: COMMAND_ID }).success).toBe(true);
+    expect(reportCommandSchema.safeParse({}).success).toBe(false);
   });
 
   it('requires a duration on every open, up to the command max', () => {

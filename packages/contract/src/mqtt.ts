@@ -23,6 +23,11 @@ export const activeCommandSchema = z.object({
   active: z.boolean(),
 });
 
+/** `irrigation/cmd/report`: asks the ESP32 to publish its state now. */
+export const reportCommandSchema = z.object({
+  commandId: commandIdSchema,
+});
+
 // ESP32 → Pi
 
 export const deviceTapStateSchema = z.object({
@@ -66,6 +71,7 @@ export const commandRejectionSchema = z.object({
 export type OpenCommand = z.infer<typeof openCommandSchema>;
 export type CloseCommand = z.infer<typeof closeCommandSchema>;
 export type ActiveCommand = z.infer<typeof activeCommandSchema>;
+export type ReportCommand = z.infer<typeof reportCommandSchema>;
 export type DeviceTapState = z.infer<typeof deviceTapStateSchema>;
 export type DeviceState = z.infer<typeof deviceStateSchema>;
 export type DeviceStatus = z.infer<typeof deviceStatusSchema>;

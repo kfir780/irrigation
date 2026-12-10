@@ -29,6 +29,9 @@ export const COMMAND_MAX_DURATION_SEC = Math.max(
   SCHEDULE_MAX_DURATION_SEC,
 );
 
+/** While any tap is open, the ESP32 publishes its state at least this often (DESIGN.md §3). */
+export const STATE_REPORT_INTERVAL_SEC = 30;
+
 export interface TopicSpec {
   readonly topic: string;
   readonly qos: 0 | 1 | 2;
@@ -44,6 +47,7 @@ export const TOPICS = {
   cmdOpen: { topic: 'irrigation/cmd/open', qos: 1, retain: false },
   cmdClose: { topic: 'irrigation/cmd/close', qos: 1, retain: false },
   cmdActive: { topic: 'irrigation/cmd/active', qos: 1, retain: true },
+  cmdReport: { topic: 'irrigation/cmd/report', qos: 1, retain: false },
   state: { topic: 'irrigation/state', qos: 1, retain: true },
   status: { topic: 'irrigation/status', qos: 1, retain: true },
   eventRejected: { topic: 'irrigation/event/rejected', qos: 1, retain: false },
