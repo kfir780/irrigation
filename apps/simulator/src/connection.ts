@@ -1,7 +1,7 @@
 import { TOPICS, type TopicSpec } from '@irrigation/contract';
 import { connect, type MqttClient } from 'mqtt';
 import type { Config } from './config.js';
-import type { SimulatedDevice } from './device.js';
+import type { Millis, SimulatedDevice } from './device.js';
 import { COMMAND_TOPICS, DeviceMessages, OFFLINE, type Log } from './messages.js';
 
 const TICK_MS = 200;
@@ -15,6 +15,7 @@ export class DeviceConnection {
   constructor(
     config: Config,
     device: SimulatedDevice,
+    millis: Millis,
     private readonly log: Log,
   ) {
     this.client = connect(config.mqttUrl, {
@@ -35,6 +36,7 @@ export class DeviceConnection {
     });
     this.messages = new DeviceMessages(
       device,
+      millis,
       (spec, payload) => {
         this.publish(spec, payload);
       },

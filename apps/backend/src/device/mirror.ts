@@ -44,9 +44,13 @@ export class DeviceMirror {
     }));
   }
 
-  /** Without the broker we cannot reach the device, so it counts as offline. */
+  /**
+   * Without the broker we cannot reach the device, so it counts as offline. Its taps may
+   * change meanwhile, so the end times are unknown until a fresh state arrives.
+   */
   brokerLost(): void {
     this.online = false;
+    this.taps = this.taps.map((tap) => ({ ...tap, endsAt: undefined }));
   }
 
   snapshot(): DeviceSnapshot {

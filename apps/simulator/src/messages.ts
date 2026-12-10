@@ -2,12 +2,14 @@ import {
   activeCommandSchema,
   closeCommandSchema,
   openCommandSchema,
+  reportCommandSchema,
+  STATE_REPORT_INTERVAL_SEC,
   TOPICS,
   type DeviceStatus,
   type TopicSpec,
 } from '@irrigation/contract';
 import { z } from 'zod';
-import type { CommandResult, SimulatedDevice } from './device.js';
+import type { CommandResult, Millis, SimulatedDevice } from './device.js';
 
 export type Publish = (spec: TopicSpec, payload: object) => void;
 export type Log = (message: string, data?: object) => void;
@@ -17,6 +19,7 @@ export const COMMAND_TOPICS: readonly TopicSpec[] = [
   TOPICS.cmdOpen,
   TOPICS.cmdClose,
   TOPICS.cmdActive,
+  TOPICS.cmdReport,
 ];
 
 export const ONLINE: DeviceStatus = { online: true };
@@ -36,14 +39,17 @@ function parseJson(text: string): unknown {
 
 /** Turns MQTT messages into device commands, and device changes into MQTT messages (DESIGN.md §4). */
 export class DeviceMessages {
+  private lastStateAt = 0;
+
   constructor(
     private readonly device: SimulatedDevice,
+    private readonly millis: Millis,
     private readonly publish: Publish,
     private readonly log: Log,
   ) {}
 
   /** Undefined if the message is not a valid command. */
-  private run(topic: string, payload: unknown): CommandResult | undefined {
+  private run(topic: string, payload: unknown): CommandResult | { outcome: 'report' } | undefined {
     switch (topic) {
       case TOPICS.cmdOpen.topic: {
         const { data } = receivedOpenSchema.safeParse(payload);
@@ -57,13 +63,21 @@ export class DeviceMessages {
         const { data } = activeCommandSchema.safeParse(payload);
         return data && this.device.setActive(data);
       }
+      case TOPICS.cmdReport.topic:
+        return reportCommandSchema.safeParse(payload).success ? { outcome: 'report' } : undefined;
       default:
         return undefined;
     }
   }
 
   private publishState(): void {
+    this.lastStateAt = this.millis();
     this.publish(TOPICS.state, this.device.state());
+  }
+
+  private isReportDue(): boolean {
+    const elapsed = this.millis() - this.lastStateAt;
+    return elapsed >= STATE_REPORT_INTERVAL_SEC * 1000 && this.device.anyOpen;
   }
 
   /** Call once subscribed. State goes first, so it is current when the device appears online. */
@@ -80,14 +94,16 @@ export class DeviceMessages {
       return;
     }
     this.log('command received', { topic, payload, outcome: result.outcome });
-    if (result.outcome === 'changed') this.publishState();
+    if (result.outcome === 'changed' || result.outcome === 'report') this.publishState();
     if (result.outcome === 'rejected') this.publish(TOPICS.eventRejected, result.rejection);
   }
 
-  /** Call regularly: closes the taps whose time is up. */
+  /** Call regularly: closes the taps whose time is up, and reports while any tap is open. */
   tick(): void {
     if (this.device.tick()) {
       this.log('time is up, tap closed');
+      this.publishState();
+    } else if (this.isReportDue()) {
       this.publishState();
     }
   }

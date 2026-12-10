@@ -5,6 +5,7 @@ import {
   TOPICS,
   type ActiveCommand,
   type CommandId,
+  type ReportCommand,
   type TopicSpec,
 } from '@irrigation/contract';
 import type { FastifyBaseLogger } from 'fastify';
@@ -33,18 +34,26 @@ export class DeviceGateway {
     private readonly log: FastifyBaseLogger,
   ) {}
 
+  private publishCommand(spec: TopicSpec, command: { readonly commandId: CommandId }): void {
+    const sent = this.transport.publish(spec, command);
+    const fields = { topic: spec.topic, ...command };
+    if (sent) this.log.info(fields, 'command published');
+    else this.log.warn(fields, 'command not published: no broker');
+  }
+
   /** The saved mode, retained, so a broker that lost it is corrected (DESIGN.md §4). */
   private publishActive(): void {
-    const { topic } = TOPICS.cmdActive;
     const command: ActiveCommand = {
       commandId: this.newCommandId(),
       active: this.system.isActive(),
     };
-    if (this.transport.publish(TOPICS.cmdActive, command)) {
-      this.log.info({ topic, ...command }, 'command published');
-    } else {
-      this.log.warn({ topic, ...command }, 'command not published: no broker');
-    }
+    this.publishCommand(TOPICS.cmdActive, command);
+  }
+
+  /** The retained state has an outdated remainingSec, so ask for a fresh one (DESIGN.md §4). */
+  private requestReport(): void {
+    const command: ReportCommand = { commandId: this.newCommandId() };
+    this.publishCommand(TOPICS.cmdReport, command);
   }
 
   /** Returns false if the message does not follow the contract. */
@@ -79,6 +88,7 @@ export class DeviceGateway {
     this.transport.start(DEVICE_TOPICS, {
       connected: () => {
         this.publishActive();
+        this.requestReport();
       },
       disconnected: () => {
         this.mirror.brokerLost();

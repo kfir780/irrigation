@@ -59,13 +59,19 @@ describe('state', () => {
   });
 });
 
-it('counts the device as offline without the broker, but keeps the last state', () => {
+it('is offline without the broker, and knows no end time until a fresh state arrives', () => {
+  const tap = { tapId: 1, open: true, endsAt: undefined };
   mirror.updateStatus({ online: true });
   mirror.updateState(state, false);
+
   mirror.brokerLost();
-  expect(mirror.snapshot()).toMatchObject({
-    online: false,
-    active: true,
-    taps: [{ open: true }, {}],
-  });
+  expect(mirror.snapshot()).toMatchObject({ online: false, active: true });
+  expect(mirror.snapshot().taps[0]).toEqual(tap);
+
+  mirror.updateStatus({ online: true });
+  mirror.updateState(state, true);
+  expect(mirror.snapshot().taps[0]).toEqual(tap);
+
+  mirror.updateState(state, false);
+  expect(mirror.snapshot().taps[0]?.endsAt).toEqual(new Date('2026-12-10T04:01:30.000Z'));
 });

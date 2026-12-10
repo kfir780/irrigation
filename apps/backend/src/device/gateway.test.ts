@@ -57,13 +57,15 @@ it('listens to state, status and rejections', () => {
 });
 
 describe('on every broker connect', () => {
-  it('publishes the saved mode, retained', () => {
+  it('publishes the saved mode, retained, then asks for a fresh state', () => {
     transport.handlers?.connected();
     system.setActive(true);
     transport.handlers?.connected();
     expect(transport.published).toEqual([
       { spec: TOPICS.cmdActive, payload: { commandId, active: false } },
+      { spec: TOPICS.cmdReport, payload: { commandId } },
       { spec: TOPICS.cmdActive, payload: { commandId, active: true } },
+      { spec: TOPICS.cmdReport, payload: { commandId } },
     ]);
     expect(TOPICS.cmdActive.retain).toBe(true);
     expect(activeCommandSchema.safeParse(transport.published[0]?.payload).success).toBe(true);
@@ -73,7 +75,10 @@ describe('on every broker connect', () => {
   it('does not log a command as published when it was not', () => {
     transport.online = false;
     transport.handlers?.connected();
-    expect(logs.map((line) => line.msg)).toEqual(['command not published: no broker']);
+    expect(logs.map((line) => line.msg)).toEqual([
+      'command not published: no broker',
+      'command not published: no broker',
+    ]);
   });
 });
 

@@ -84,9 +84,13 @@ export class SimulatedDevice {
     this.closesAt.clear();
   }
 
+  get anyOpen(): boolean {
+    return this.closesAt.size > 0;
+  }
+
   /** Derived, never commanded: open while the system is active and any zone tap is open. */
   get mainOpen(): boolean {
-    return this.active && this.closesAt.size > 0;
+    return this.active && this.anyOpen;
   }
 
   /** The `irrigation/state` payload: always every zone tap, never the main tap. */
