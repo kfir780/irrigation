@@ -12,8 +12,9 @@ function log(message: string, data: object = {}): void {
 
 function main(): void {
   const config = loadConfig(process.env);
-  const device = new SimulatedDevice(TAP_IDS, () => performance.now());
-  const connection = new DeviceConnection(config, device, log);
+  const millis = () => performance.now();
+  const device = new SimulatedDevice(TAP_IDS, millis);
+  const connection = new DeviceConnection(config, device, millis, log);
 
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     log('shutting down', { signal });

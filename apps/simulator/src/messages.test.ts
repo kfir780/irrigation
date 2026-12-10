@@ -23,6 +23,7 @@ beforeEach(() => {
   const device = new SimulatedDevice([1, 2], () => now, true);
   messages = new DeviceMessages(
     device,
+    () => now,
     (spec, payload) => published.push({ spec, payload }),
     (message) => logged.push(message),
   );
@@ -36,11 +37,12 @@ const state = (active: boolean, ...taps: object[]) => ({
   payload: { active, taps },
 });
 
-it('subscribes to the three command topics', () => {
+it('subscribes to the command topics', () => {
   expect(COMMAND_TOPICS.map(({ topic }) => topic)).toEqual([
     'irrigation/cmd/open',
     'irrigation/cmd/close',
     'irrigation/cmd/active',
+    'irrigation/cmd/report',
   ]);
 });
 
@@ -93,6 +95,7 @@ describe('commands', () => {
       TOPICS.cmdOpen.topic,
       JSON.stringify({ commandId, tapId: 1, durationSec: 0 }),
     ],
+    ['a report without a commandId', TOPICS.cmdReport.topic, '{}'],
     ['another topic', 'irrigation/other', JSON.stringify({ commandId, tapId: 1 })],
   ])('logs and ignores %s', (_name, topic, text) => {
     messages.receive(topic, text);
@@ -101,10 +104,58 @@ describe('commands', () => {
   });
 });
 
+describe('reports', () => {
+  it('answers a report command at once with the current time left', () => {
+    send(TOPICS.cmdOpen, { commandId, tapId: 1, durationSec: 600 });
+    published = [];
+    now = 10_000;
+    send(TOPICS.cmdReport, { commandId });
+    expect(published).toEqual([
+      state(true, { tapId: 1, open: true, remainingSec: 590 }, { tapId: 2, open: false }),
+    ]);
+  });
+
+  it('answers a report command also when every tap is closed', () => {
+    send(TOPICS.cmdReport, { commandId });
+    expect(published).toEqual([state(true, { tapId: 1, open: false }, { tapId: 2, open: false })]);
+  });
+
+  it('publishes the state every 30 seconds while a tap is open', () => {
+    send(TOPICS.cmdOpen, { commandId, tapId: 1, durationSec: 600 });
+    published = [];
+    for (now = 0; now <= 60_000; now += 200) messages.tick();
+    expect(published).toEqual([
+      state(true, { tapId: 1, open: true, remainingSec: 570 }, { tapId: 2, open: false }),
+      state(true, { tapId: 1, open: true, remainingSec: 540 }, { tapId: 2, open: false }),
+    ]);
+  });
+
+  it('counts the 30 seconds from the last state it published', () => {
+    send(TOPICS.cmdOpen, { commandId, tapId: 1, durationSec: 600 });
+    now = 20_000;
+    send(TOPICS.cmdReport, { commandId });
+    published = [];
+    now = 49_999;
+    messages.tick();
+    expect(published).toEqual([]);
+    now = 50_000;
+    messages.tick();
+    expect(published).toHaveLength(1);
+  });
+
+  it('is quiet while every tap is closed', () => {
+    now = 3_600_000;
+    messages.tick();
+    expect(published).toEqual([]);
+  });
+});
+
 it('publishes the state when a tap closes by itself, and only then', () => {
   send(TOPICS.cmdOpen, { commandId, tapId: 1, durationSec: 60 });
-  published = [];
   now = 59_000;
+  messages.tick(); // The regular report: still open.
+  published = [];
+  now = 59_999;
   messages.tick();
   expect(published).toEqual([]);
   now = 60_000;
