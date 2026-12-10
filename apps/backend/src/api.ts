@@ -32,7 +32,7 @@ export function registerApi(app: App, { db, clock, mirror, gateway }: ApiDeps): 
   const events = new EventRepository(db);
 
   const live = new LiveUpdates(taps, system, events, mirror);
-  gateway.addListener(new EventLog(taps, system, events, mirror, gateway.sent, clock));
+  gateway.addListener(new EventLog(taps, events, mirror, gateway.sent, clock));
   gateway.addListener(live);
 
   registerTapRoutes(app, new TapService(taps, live));

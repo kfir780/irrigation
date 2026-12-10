@@ -47,13 +47,23 @@ export const deviceStateSchema = z.object({
     ),
 });
 
+/** Why the ESP32 last booted, from esp_reset_reason() (DESIGN.md §4). */
+export const resetReasonSchema = z.enum(['POWER_ON', 'WATCHDOG', 'BROWNOUT', 'SOFTWARE', 'OTHER']);
+
 /**
- * `irrigation/status`: `{ online: true }` on connect, `{ online: false }` as Last Will.
+ * `irrigation/status`: online on connect and in reply to `cmd/report`, always before the
+ * state; `{ online: false }` as Last Will.
  * Unknown fields (e.g. a future firmwareVersion) are accepted and stripped.
  */
-export const deviceStatusSchema = z.object({
-  online: z.boolean(),
-});
+export const deviceStatusSchema = z.discriminatedUnion('online', [
+  z.object({
+    online: z.literal(true),
+    resetReason: resetReasonSchema,
+    /** Whole seconds since the last boot. */
+    uptimeSec: z.number().int().nonnegative(),
+  }),
+  z.object({ online: z.literal(false) }),
+]);
 
 export const rejectionReasonSchema = z.enum([
   'SYSTEM_INACTIVE',
@@ -74,6 +84,7 @@ export type ActiveCommand = z.infer<typeof activeCommandSchema>;
 export type ReportCommand = z.infer<typeof reportCommandSchema>;
 export type DeviceTapState = z.infer<typeof deviceTapStateSchema>;
 export type DeviceState = z.infer<typeof deviceStateSchema>;
+export type ResetReason = z.infer<typeof resetReasonSchema>;
 export type DeviceStatus = z.infer<typeof deviceStatusSchema>;
 export type RejectionReason = z.infer<typeof rejectionReasonSchema>;
 export type CommandRejection = z.infer<typeof commandRejectionSchema>;

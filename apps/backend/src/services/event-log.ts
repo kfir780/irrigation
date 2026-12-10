@@ -1,14 +1,10 @@
 import type { TapId } from '@irrigation/contract';
 import type { Clock } from '../clock.js';
 import type { DeviceListener, RejectedCommand } from '../device/gateway.js';
-import type { DeviceMirror } from '../device/mirror.js';
+import type { DeviceBoot, DeviceMirror } from '../device/mirror.js';
 import type { SentCommands } from '../device/sent-commands.js';
 import type { Event, EventRepository } from '../repositories/events.js';
-import type { SystemRepository } from '../repositories/system.js';
 import type { TapRepository } from '../repositories/taps.js';
-
-/** End times are whole seconds and messages take time, so "on time" is not exact. */
-export const END_TOLERANCE_MS = 5_000;
 
 /**
  * Writes the history (DESIGN.md §6) from what the device reports, not from what we
@@ -21,22 +17,28 @@ export class EventLog implements DeviceListener {
 
   constructor(
     private readonly taps: TapRepository,
-    private readonly system: SystemRepository,
     private readonly events: EventRepository,
     private readonly mirror: DeviceMirror,
     private readonly sent: SentCommands,
     private readonly clock: Clock,
   ) {}
 
-  private whatClosed(tapId: TapId): Event['source'] {
-    if (this.sent.confirm(tapId, 'close')) return 'manual';
-    // The saved mode, not the reported one: a new or erased device also reports inactive.
-    if (!this.system.isActive()) return 'system';
-    // Nobody closed it. Before its time, only a restart of the device does that.
-    const endsAt = this.endsAt.get(tapId);
-    const early =
-      endsAt !== undefined && this.clock.now().getTime() < endsAt.getTime() - END_TOLERANCE_MS;
-    return early ? 'boot' : 'timeout';
+  /** If a reboot closed the tap: it came after the open, and before the tap's own end. */
+  private closedByBoot({ at: openedAt }: Event, endsAt: Date | undefined, boot: DeviceBoot) {
+    return boot.at > new Date(openedAt) && (endsAt === undefined || boot.at < endsAt);
+  }
+
+  private whatClosed(
+    tapId: TapId,
+    opened: Event,
+    active: boolean | undefined,
+    boot: DeviceBoot,
+  ): Pick<Event, 'source'> & { reason?: string } {
+    if (this.closedByBoot(opened, this.endsAt.get(tapId), boot)) {
+      return { source: 'boot', reason: boot.resetReason };
+    }
+    if (this.sent.confirm(tapId, 'close')) return { source: 'manual' };
+    return { source: active === false ? 'system' : 'timeout' };
   }
 
   private logOpened(tapId: TapId): void {
@@ -44,21 +46,24 @@ export class EventLog implements DeviceListener {
     this.events.add({ tapId, type: 'opened', source: 'manual' }, this.clock.now());
   }
 
-  /** Belongs to the same schedule occurrence as the open, if there is one. */
-  private logClosed(tapId: TapId, { scheduleId, occurrenceDate }: Event): void {
-    const source = this.whatClosed(tapId);
-    this.events.add(
-      { tapId, type: 'closed', source, scheduleId, occurrenceDate },
-      this.clock.now(),
-    );
-  }
-
   stateReported(): void {
-    for (const { tapId, open, endsAt } of this.mirror.snapshot().taps) {
+    const { active, taps, boot } = this.mirror.snapshot();
+    // The device sends its status before its state. Until then, we cannot tell why a tap closed.
+    if (!boot) return;
+
+    for (const { tapId, open, endsAt } of taps) {
       if (!this.taps.find(tapId)) continue; // Events can only refer to a known tap.
       const last = this.events.findLastChange(tapId);
       if (open && last?.type !== 'opened') this.logOpened(tapId);
-      if (!open && last?.type === 'opened') this.logClosed(tapId, last);
+      if (!open && last?.type === 'opened') {
+        // Belongs to the same schedule occurrence as the open, if there is one.
+        const { scheduleId, occurrenceDate } = last;
+        const cause = this.whatClosed(tapId, last, active, boot);
+        this.events.add(
+          { tapId, type: 'closed', ...cause, scheduleId, occurrenceDate },
+          this.clock.now(),
+        );
+      }
 
       if (endsAt) this.endsAt.set(tapId, endsAt);
       else this.endsAt.delete(tapId);

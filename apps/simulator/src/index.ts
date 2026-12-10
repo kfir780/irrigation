@@ -13,7 +13,7 @@ function log(message: string, data: object = {}): void {
 function main(): void {
   const config = loadConfig(process.env);
   const millis = () => performance.now();
-  const device = new SimulatedDevice(TAP_IDS, millis);
+  const device = new SimulatedDevice(TAP_IDS, millis, false, config.resetReason);
   const connection = new DeviceConnection(config, device, millis, log);
 
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {

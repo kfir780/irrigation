@@ -71,7 +71,7 @@ export class DeviceGateway {
     return sent ? command.commandId : undefined;
   }
 
-  /** The retained state has an outdated remainingSec, so ask for a fresh one (DESIGN.md §4). */
+  /** The retained state and status have outdated times, so ask for fresh ones (DESIGN.md §4). */
   private requestReport(): void {
     const command: ReportCommand = { commandId: this.newCommandId() };
     this.publishCommand(TOPICS.cmdReport, command);
@@ -107,8 +107,8 @@ export class DeviceGateway {
       case TOPICS.status.topic: {
         const { data } = deviceStatusSchema.safeParse(payload);
         if (!data) return false;
-        this.mirror.updateStatus(data);
-        this.log.info({ online: data.online, retained }, 'device status received');
+        this.mirror.updateStatus(data, retained);
+        this.log.info({ ...data, retained }, 'device status received');
         this.notifyStateChanged();
         return true;
       }

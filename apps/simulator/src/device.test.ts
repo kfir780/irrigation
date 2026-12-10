@@ -42,7 +42,7 @@ describe('boot', () => {
   it('closes every tap on reboot and forgets the timers', () => {
     open(1);
     open(2);
-    device.reboot();
+    device.reboot('WATCHDOG');
     expect(openTaps()).toEqual([]);
     expect(device.mainOpen).toBe(false);
     advance(60);
@@ -51,8 +51,23 @@ describe('boot', () => {
 
   it.each([true, false])('keeps the active flag (%s) on reboot', (active) => {
     setActive(active);
-    device.reboot();
+    device.reboot('WATCHDOG');
     expect(device.state().active).toBe(active);
+  });
+});
+
+describe('status', () => {
+  it('counts the whole seconds since it started', () => {
+    expect(device.status()).toEqual({ online: true, resetReason: 'POWER_ON', uptimeSec: 0 });
+    advance(61.9);
+    expect(device.status()).toEqual({ online: true, resetReason: 'POWER_ON', uptimeSec: 61 });
+  });
+
+  it('starts again after a reboot, with its reason', () => {
+    advance(60);
+    device.reboot('BROWNOUT');
+    advance(2);
+    expect(device.status()).toEqual({ online: true, resetReason: 'BROWNOUT', uptimeSec: 2 });
   });
 });
 

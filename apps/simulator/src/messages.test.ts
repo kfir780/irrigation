@@ -46,14 +46,20 @@ it('subscribes to the command topics', () => {
   ]);
 });
 
-it('announces its state first, then that it is online', () => {
+const online = (uptimeSec: number) => ({
+  spec: TOPICS.status,
+  payload: { online: true, resetReason: 'POWER_ON', uptimeSec },
+});
+
+it('announces its status first, then its state', () => {
+  now = 2_500;
   messages.announce();
   expect(published).toEqual([
+    online(2),
     state(true, { tapId: 1, open: false }, { tapId: 2, open: false }),
-    { spec: TOPICS.status, payload: { online: true } },
   ]);
-  expect(deviceStateSchema.safeParse(published[0]?.payload).success).toBe(true);
-  expect(deviceStatusSchema.safeParse(published[1]?.payload).success).toBe(true);
+  expect(deviceStatusSchema.safeParse(published[0]?.payload).success).toBe(true);
+  expect(deviceStateSchema.safeParse(published[1]?.payload).success).toBe(true);
 });
 
 describe('commands', () => {
@@ -105,19 +111,23 @@ describe('commands', () => {
 });
 
 describe('reports', () => {
-  it('answers a report command at once with the current time left', () => {
+  it('answers a report command at once with its uptime and the current time left', () => {
     send(TOPICS.cmdOpen, { commandId, tapId: 1, durationSec: 600 });
     published = [];
     now = 10_000;
     send(TOPICS.cmdReport, { commandId });
     expect(published).toEqual([
+      online(10),
       state(true, { tapId: 1, open: true, remainingSec: 590 }, { tapId: 2, open: false }),
     ]);
   });
 
   it('answers a report command also when every tap is closed', () => {
     send(TOPICS.cmdReport, { commandId });
-    expect(published).toEqual([state(true, { tapId: 1, open: false }, { tapId: 2, open: false })]);
+    expect(published).toEqual([
+      online(0),
+      state(true, { tapId: 1, open: false }, { tapId: 2, open: false }),
+    ]);
   });
 
   it('publishes the state every 30 seconds while a tap is open', () => {

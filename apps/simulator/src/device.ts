@@ -5,8 +5,10 @@ import {
   type CloseCommand,
   type CommandRejection,
   type DeviceState,
+  type DeviceStatus,
   type OpenCommand,
   type RejectionReason,
+  type ResetReason,
   type TapId,
 } from '@irrigation/contract';
 
@@ -33,13 +35,17 @@ function rejected(commandId: string, reason: RejectionReason): CommandResult {
 export class SimulatedDevice {
   /** Open taps only, with the millis at which each one closes. */
   private readonly closesAt = new Map<TapId, number>();
+  private bootedAt: number;
 
   /** `active` is the flag stored in flash; a device that never received one is inactive. */
   constructor(
     private readonly tapIds: readonly TapId[],
     private readonly millis: Millis,
     private active = false,
-  ) {}
+    private resetReason: ResetReason = 'POWER_ON',
+  ) {
+    this.bootedAt = millis();
+  }
 
   /** Sets the tap's remaining time to durationSec, also if it is already open. */
   open({ commandId, tapId, durationSec }: OpenCommand): CommandResult {
@@ -80,8 +86,10 @@ export class SimulatedDevice {
   }
 
   /** Fail closed: every tap closes and its timer is lost. The active flag is in flash, so it stays. */
-  reboot(): void {
+  reboot(resetReason: ResetReason): void {
     this.closesAt.clear();
+    this.resetReason = resetReason;
+    this.bootedAt = this.millis();
   }
 
   get anyOpen(): boolean {
@@ -91,6 +99,12 @@ export class SimulatedDevice {
   /** Derived, never commanded: open while the system is active and any zone tap is open. */
   get mainOpen(): boolean {
     return this.active && this.anyOpen;
+  }
+
+  /** The `irrigation/status` payload while connected. */
+  status(): DeviceStatus {
+    const uptimeSec = Math.floor((this.millis() - this.bootedAt) / 1000);
+    return { online: true, resetReason: this.resetReason, uptimeSec };
   }
 
   /** The `irrigation/state` payload: always every zone tap, never the main tap. */

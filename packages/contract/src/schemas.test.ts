@@ -336,11 +336,29 @@ describe('MQTT payloads', () => {
   });
 
   it('accepts status as a JSON object and strips unknown fields', () => {
+    const online = { online: true, resetReason: 'POWER_ON', uptimeSec: 0 };
     expect(deviceStatusSchema.parse({ online: false })).toEqual({ online: false });
-    expect(deviceStatusSchema.parse({ online: true, firmwareVersion: '1.0.0' })).toEqual({
-      online: true,
-    });
+    expect(deviceStatusSchema.parse({ ...online, firmwareVersion: '1.0.0' })).toEqual(online);
     expect(deviceStatusSchema.safeParse('online').success).toBe(false);
+  });
+
+  it.each(['POWER_ON', 'WATCHDOG', 'BROWNOUT', 'SOFTWARE', 'OTHER'])(
+    'accepts reset reason %s',
+    (resetReason) => {
+      const status = { online: true, resetReason, uptimeSec: 5 };
+      expect(deviceStatusSchema.safeParse(status).success).toBe(true);
+    },
+  );
+
+  it.each([
+    { online: true },
+    { online: true, resetReason: 'POWER_ON' },
+    { online: true, uptimeSec: 5 },
+    { online: true, resetReason: 'PANIC', uptimeSec: 5 },
+    { online: true, resetReason: 'POWER_ON', uptimeSec: -1 },
+    { online: true, resetReason: 'POWER_ON', uptimeSec: 1.5 },
+  ])('requires a valid reset reason and uptime while online: %j', (status) => {
+    expect(deviceStatusSchema.safeParse(status).success).toBe(false);
   });
 
   it.each(['SYSTEM_INACTIVE', 'DURATION_TOO_LONG', 'UNKNOWN_TAP'])(
