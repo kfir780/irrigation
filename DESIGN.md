@@ -231,7 +231,7 @@ when a window ends with no event (e.g. ESP32 offline throughout) → log skipped
 - "Already started" is the only check needed: a manual close, a finished run, or a restart mid-window all leave an `opened` event, so the occurrence is never reopened.
 - **Publish first, then log.** A crash between the two leads to a harmless re-send next tick; the opposite order could lose the rest of the window.
 - Pi restart mid-window: the first tick opens the tap for the remaining time, unless the retained ESP32 state shows it is still open.
-- **Daylight saving:** occurrences are keyed by local date, so the repeated hour in October runs once. Nonexistent times in March (02:00 to 03:00) are shifted by the timezone library (Luxon).
+- **Daylight saving:** occurrences are keyed by local date, so the repeated hour in October (01:00 to 02:00) runs once, the **first** time. Nonexistent times in March (02:00 to 03:00) are shifted one hour later by the timezone library (Luxon). A run always lasts its full duration in real time, also when the clock changes during it.
 - The scheduler takes an **injected clock** so all of the above is unit-testable.
 
 ## 8. Tech stack
