@@ -23,5 +23,5 @@ export function buildTestApi(clock: Clock) {
   });
   registerApi(app, { db, clock, mirror, gateway });
   gateway.start();
-  return { app, db, transport, system };
+  return { app, db, transport, system, mirror, gateway };
 }

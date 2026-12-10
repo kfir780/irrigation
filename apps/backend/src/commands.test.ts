@@ -125,6 +125,83 @@ describe('POST /taps/{id}/open', () => {
   });
 });
 
+describe('opens that the device has not answered yet', () => {
+  const run = { scheduleId: 7, occurrenceDate: '2026-12-10' };
+  const wait = (sec: number) => {
+    now = new Date(now.getTime() + sec * 1000);
+  };
+  /** The durations of the opens sent so far. */
+  const sent = () =>
+    api.transport.published.flatMap(({ payload }) => {
+      const { data } = tapCommandSchema.safeParse(payload);
+      return data?.action === 'open' ? [data.durationSec] : [];
+    });
+
+  it('are not shortened by a second open', async () => {
+    await accepted(open(600));
+    wait(2);
+    await accepted(open(60));
+    await accepted(open(900));
+    expect(sent()).toEqual([600, 598, 900]);
+  });
+
+  it('do not count for another tap', async () => {
+    await accepted(open(600));
+    await accepted(open(60, 2));
+    expect(sent()).toEqual([600, 60]);
+  });
+
+  it('do not count after a close: the next open starts again', async () => {
+    reportTap1(600);
+    await accepted(close());
+    await accepted(open(60));
+    reportTap1(599); // Sent by the device before it got the close.
+    await accepted(open(30));
+    expect(sent()).toEqual([60, 60]);
+  });
+
+  it('do not count after they were rejected', async () => {
+    const commandId = await accepted(open(600));
+    api.transport.receive(TOPICS.eventRejected, { commandId, reason: 'SYSTEM_INACTIVE' });
+    await accepted(open(60));
+    expect(sent()).toEqual([600, 60]);
+  });
+
+  it('do not count anymore once the tap was extended and closed again', async () => {
+    reportTap1(300);
+    await accepted(open(600));
+    reportTap1(600);
+    reportTap1(); // E.g. the device restarted.
+    await accepted(open(60));
+    expect(sent()).toEqual([600, 60]);
+  });
+
+  it('do not count anymore if they got no answer', async () => {
+    await accepted(open(600));
+    wait(31);
+    await accepted(open(60));
+    expect(sent()).toEqual([600, 60]);
+  });
+
+  it('refuse a manual open if they are from a schedule', async () => {
+    api.gateway.sendOpen(1, 600, run);
+    const { statusCode, payload } = await open(900);
+    expect([statusCode, errorResponseSchema.parse(JSON.parse(payload)).error]).toEqual([
+      409,
+      'TAP_RUNNING_FROM_SCHEDULE',
+    ]);
+    expect(sent()).toEqual([600]);
+  });
+
+  it('allow a manual open after a schedule was closed', async () => {
+    logOpened('schedule');
+    reportTap1(600);
+    await accepted(close());
+    await accepted(open(60));
+    expect(sent()).toEqual([60]);
+  });
+});
+
 describe('POST /taps/{id}/close', () => {
   it('sends the close and returns its commandId', async () => {
     const commandId = await accepted(close());

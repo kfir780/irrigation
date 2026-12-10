@@ -46,7 +46,7 @@ Wiring from the house to the valves already exists.
 - Closing a tap during a scheduled run cancels that run; the next occurrence runs normally.
 - Manual open is **rejected** while the tap is running from a schedule.
 - If a tap is open manually and its schedule starts, the tap's end time becomes whichever is later.
-- The UI shows no Open button on a tap that is already open (only Close). If a manual open still reaches the backend for a manually open tap, it **only extends**: the end time becomes whichever is later, never shorter.
+- The UI shows no Open button on a tap that is already open (only Close). If a manual open still reaches the backend for a manually open tap, it **only extends**: the end time becomes whichever is later, never shorter. This also counts opens that were sent but that the ESP32 has not answered yet, so two opens close together never shorten each other. Commands sent before an ESP32 restart are lost and no longer count.
 
 ### System active / inactive
 
@@ -195,6 +195,7 @@ events      id, tap_id?, type (opened|closed|skipped|rejected),
 - `events.schedule_id` is not a foreign key, so history survives deleting a schedule. Schedule ids are never reused.
 - Partial unique index on `(schedule_id, occurrence_date)` where `type IN ('opened', 'skipped')`: the DB guarantees one run per occurrence. Other events of a scheduled run (e.g. `closed`) may carry the same keys.
 - `opened` and `closed` are logged from what the ESP32 reports, by comparing each fresh state with the tap's last `opened` or `closed` event. So a tap that closed while the backend was down is logged at the next report. A retained state is not used, since it can be old.
+- `opened` is `schedule`, with its `schedule_id` and `occurrence_date`, if the ESP32 answered an open sent by the scheduler; otherwise `manual`. When a schedule extends a tap that is already open, it also gets an `opened` event once the ESP32 reports the new end time; from then on the tap runs from that schedule.
 - Why a tap closed, the first that applies:
   - `boot`: the state has another `bootId` than the `opened` event, so the ESP32 restarted while the tap was open. `reason` is the `resetReason`. Exception: if the tap's end time is known and the boot (now minus `uptimeSec`) came after it, the timer had already ended: `timeout`.
   - `manual`: a close command was sent in the last 30 seconds and not answered yet. Kept in memory only.
