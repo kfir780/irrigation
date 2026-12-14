@@ -38,13 +38,17 @@ export class SimulatedDevice {
   private bootId: BootId;
   private bootedAt: number;
 
-  /** `active` is the flag stored in flash; a device that never received one is inactive. */
+  /**
+   * `active` is the flag stored in flash; a device that never received one is inactive.
+   * Tests can lower `maxDurationSec`, so the device rejects an open the backend accepted.
+   */
   constructor(
     private readonly tapIds: readonly TapId[],
     private readonly millis: Millis,
     private readonly newBootId: () => BootId,
     private active = false,
     private resetReason: ResetReason = 'POWER_ON',
+    private readonly maxDurationSec = COMMAND_MAX_DURATION_SEC,
   ) {
     this.bootId = newBootId();
     this.bootedAt = millis();
@@ -53,7 +57,7 @@ export class SimulatedDevice {
   /** Sets the tap's remaining time to durationSec, also if it is already open. */
   open({ commandId, tapId, durationSec }: Omit<OpenCommand, 'action'>): CommandResult {
     if (!this.tapIds.includes(tapId)) return rejected(commandId, REJECTION_REASONS.UNKNOWN_TAP);
-    if (durationSec > COMMAND_MAX_DURATION_SEC) {
+    if (durationSec > this.maxDurationSec) {
       return rejected(commandId, REJECTION_REASONS.DURATION_TOO_LONG);
     }
     if (!this.active) return rejected(commandId, REJECTION_REASONS.SYSTEM_INACTIVE);

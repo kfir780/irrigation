@@ -5,6 +5,13 @@
   "description": "Fake ESP32 speaking the MQTT contract",
   "type": "module",
   "main": "./dist/index.js",
+  "exports": {
+    "./testing": {
+      "source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsx watch --conditions=source --env-file-if-exists=../../.env src/index.ts",

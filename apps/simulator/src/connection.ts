@@ -82,6 +82,15 @@ export class DeviceConnection {
     }, TICK_MS);
   }
 
+  /**
+   * Drops the connection without a DISCONNECT packet, like an ESP32 losing power, so the
+   * broker publishes the Last Will. For tests.
+   */
+  async crash(): Promise<void> {
+    clearInterval(this.timer);
+    await this.client.endAsync(true);
+  }
+
   /** A clean disconnect does not trigger the Last Will, so it says goodbye first. */
   async stop(): Promise<void> {
     clearInterval(this.timer);
