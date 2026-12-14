@@ -168,10 +168,50 @@ describe('reports', () => {
     expect(published).toHaveLength(1);
   });
 
-  it('is quiet while every tap is closed', () => {
-    now = 3_600_000;
+  it('publishes the state every 60 seconds while every tap is closed, as a heartbeat', () => {
+    messages.announce();
+    published = [];
+    for (now = 0; now <= 130_000; now += 200) messages.tick();
+    const closed = state(true, { tapId: 1, open: false }, { tapId: 2, open: false });
+    expect(published).toEqual([closed, closed]); // At 60 and 120 seconds.
+  });
+
+  it('counts the 60 seconds from the last state it published', () => {
+    now = 40_000;
+    send(TOPICS.cmdReport, { commandId });
+    published = [];
+    now = 99_999;
     messages.tick();
     expect(published).toEqual([]);
+    now = 100_000;
+    messages.tick();
+    expect(published).toHaveLength(1);
+  });
+
+  it('goes from 60 to 30 seconds when a tap opens', () => {
+    messages.announce();
+    now = 50_000;
+    send(TOPICS.cmdTap, { commandId, action: 'open', tapId: 1, durationSec: 600 });
+    published = [];
+    now = 79_999;
+    messages.tick();
+    expect(published).toEqual([]);
+    now = 80_000;
+    messages.tick();
+    expect(published).toHaveLength(1);
+  });
+
+  it('goes back to 60 seconds once every tap is closed', () => {
+    send(TOPICS.cmdTap, { commandId, action: 'open', tapId: 1, durationSec: 600 });
+    now = 10_000;
+    send(TOPICS.cmdTap, { commandId, action: 'close', tapId: 1 });
+    published = [];
+    now = 69_999;
+    messages.tick();
+    expect(published).toEqual([]);
+    now = 70_000;
+    messages.tick();
+    expect(published).toHaveLength(1);
   });
 });
 

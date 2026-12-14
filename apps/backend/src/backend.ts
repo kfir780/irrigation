@@ -8,6 +8,7 @@ import { ClockSync } from './clock-sync.js';
 import type { Config } from './config.js';
 import { openDatabase } from './db/database.js';
 import { DeviceGateway } from './device/gateway.js';
+import { DeviceLiveness } from './device/liveness.js';
 import { DeviceMirror } from './device/mirror.js';
 import { SentCommands } from './device/sent-commands.js';
 import { MqttTransport } from './device/transport.js';
@@ -49,6 +50,7 @@ export class Backend {
       system,
       sent,
       this.clockJumps,
+      new DeviceLiveness(),
       randomUUID,
       this.app.log,
     );
@@ -65,6 +67,7 @@ export class Backend {
     // Runs on app.close(), after in-flight requests have finished.
     this.app.addHook('onClose', async () => {
       this.scheduler.stop();
+      this.gateway.stop();
       this.clockSync.stop();
       this.clockJumps.stop();
       await transport.stop();

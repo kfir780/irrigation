@@ -14,6 +14,7 @@ import {
 import type { FastifyBaseLogger } from 'fastify';
 import type { ClockJumps } from '../clock-jumps.js';
 import type { SystemRepository } from '../repositories/system.js';
+import type { DeviceLiveness, SilenceReason } from './liveness.js';
 import type { DeviceMirror } from './mirror.js';
 import type { ScheduleRun, SentCommands } from './sent-commands.js';
 import type { Transport } from './transport.js';
@@ -60,6 +61,7 @@ export class DeviceGateway {
     private readonly system: SystemRepository,
     readonly sent: SentCommands,
     private readonly clockJumps: ClockJumps,
+    private readonly liveness: DeviceLiveness,
     private readonly newCommandId: () => CommandId,
     private readonly log: FastifyBaseLogger,
   ) {}
@@ -86,11 +88,13 @@ export class DeviceGateway {
 
   /**
    * Asks for a fresh state (DESIGN.md §4): the retained one has an outdated remainingSec, and
-   * end times are wrong after the clock jumps.
+   * end times are wrong after the clock jumps. Also a liveness check.
    */
   private requestReport(): void {
     const command: ReportCommand = { commandId: this.newCommandId() };
-    this.publishCommand(TOPICS.cmdReport, command);
+    if (this.publishCommand(TOPICS.cmdReport, command) !== undefined) {
+      this.liveness.expectReport();
+    }
   }
 
   /** A failing listener (e.g. disk full) must not stop the others, or the control of the taps. */
@@ -108,6 +112,12 @@ export class DeviceGateway {
     this.notify((listener) => listener.stateChanged?.());
   }
 
+  private handleSilence(reason: SilenceReason): void {
+    this.mirror.markSilent();
+    this.log.warn({ reason }, 'device silent: no fresh state in time, so it counts as offline');
+    this.notifyStateChanged();
+  }
+
   private handleClockJump(jumpMs: number): void {
     this.mirror.forgetTimes();
     this.sent.clockJumped(jumpMs);
@@ -122,9 +132,14 @@ export class DeviceGateway {
       case TOPICS.state.topic: {
         const { data } = deviceStateSchema.safeParse(payload);
         if (!data) return false;
+        const wasSilent = this.mirror.isSilent();
         this.mirror.updateState(data, retained);
         this.log.info({ state: data, retained }, 'device state received');
-        if (!retained) this.notify((listener) => listener.stateReported?.());
+        if (!retained) {
+          this.liveness.stateReceived();
+          if (wasSilent) this.log.info('device reporting again after being silent');
+          this.notify((listener) => listener.stateReported?.());
+        }
         this.notifyStateChanged();
         return true;
       }
@@ -180,12 +195,16 @@ export class DeviceGateway {
     this.clockJumps.onJump((jumpMs) => {
       this.handleClockJump(jumpMs);
     });
+    this.liveness.onSilent((reason) => {
+      this.handleSilence(reason);
+    });
     this.transport.start(DEVICE_TOPICS, {
       connected: () => {
         this.sendActive();
         this.requestReport();
       },
       disconnected: () => {
+        this.liveness.stop();
         this.mirror.brokerLost();
         this.notifyStateChanged();
       },
@@ -196,5 +215,10 @@ export class DeviceGateway {
         }
       },
     });
+  }
+
+  /** Stops the liveness timers. The transport is stopped by its owner. */
+  stop(): void {
+    this.liveness.stop();
   }
 }

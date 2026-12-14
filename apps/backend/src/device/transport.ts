@@ -42,7 +42,10 @@ export class MqttTransport implements Transport {
 
   private subscribe(topics: readonly TopicSpec[], handlers: TransportHandlers): void {
     const names = topics.map(({ topic }) => topic);
-    this.client.subscribe(names, { qos: 1 }, (error) => {
+    // The retain flag must mean "stored earlier, sent because we subscribed", never "it was
+    // published retained": the liveness check counts only live states (DESIGN.md §4). MQTT 3.1.1
+    // (mqtt.js's default) always works this way; in MQTT 5, only with retain-as-published off.
+    this.client.subscribe(names, { qos: 1, rap: false }, (error) => {
       if (error) {
         this.log.error({ err: error, topics: names }, 'MQTT subscribe failed');
         return;

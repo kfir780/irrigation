@@ -6,6 +6,7 @@ import { ClockJumps } from '../clock-jumps.js';
 import { ClockSync } from '../clock-sync.js';
 import { IN_MEMORY, openDatabase } from '../db/database.js';
 import { DeviceGateway } from '../device/gateway.js';
+import { DeviceLiveness } from '../device/liveness.js';
 import { DeviceMirror } from '../device/mirror.js';
 import { SentCommands } from '../device/sent-commands.js';
 import { SystemRepository } from '../repositories/system.js';
@@ -38,11 +39,13 @@ export function buildTestApi(
     system,
     sent,
     clockJumps,
+    new DeviceLiveness(),
     randomUUID,
     app.log,
   );
   const clockSync = new ClockSync(isClockSynced, app.log);
   app.addHook('onClose', () => {
+    gateway.stop();
     clockSync.stop();
     db.$client.close();
   });

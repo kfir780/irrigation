@@ -3,6 +3,7 @@ import {
   closeCommandSchema,
   openCommandSchema,
   reportCommandSchema,
+  STATE_HEARTBEAT_INTERVAL_SEC,
   STATE_REPORT_INTERVAL_SEC,
   TOPICS,
   type DeviceStatus,
@@ -74,9 +75,13 @@ export class DeviceMessages {
     this.publish(TOPICS.state, this.device.state());
   }
 
+  /** Every 30 seconds while a tap is open, and every 60 as a heartbeat otherwise (DESIGN.md §3). */
   private isReportDue(): boolean {
     const elapsed = this.millis() - this.lastStateAt;
-    return elapsed >= STATE_REPORT_INTERVAL_SEC * 1000 && this.device.anyOpen;
+    const intervalSec = this.device.anyOpen
+      ? STATE_REPORT_INTERVAL_SEC
+      : STATE_HEARTBEAT_INTERVAL_SEC;
+    return elapsed >= intervalSec * 1000;
   }
 
   /** Call once subscribed. The backend must not depend on the order of the two. */
@@ -98,7 +103,7 @@ export class DeviceMessages {
     if (result.outcome === 'rejected') this.publish(TOPICS.eventRejected, result.rejection);
   }
 
-  /** Call regularly: closes the taps whose time is up, and reports while any tap is open. */
+  /** Call regularly: closes the taps whose time is up, and reports its state when due. */
   tick(): void {
     if (this.device.tick()) {
       this.log('time is up, tap closed');

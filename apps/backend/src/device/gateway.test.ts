@@ -1,11 +1,17 @@
-import { activeCommandSchema, TOPICS } from '@irrigation/contract';
+import {
+  activeCommandSchema,
+  DEVICE_SILENCE_TIMEOUT_SEC,
+  REPORT_TIMEOUT_SEC,
+  TOPICS,
+} from '@irrigation/contract';
 import Fastify from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClockJumps } from '../clock-jumps.js';
 import { type Database, IN_MEMORY, openDatabase } from '../db/database.js';
 import { SystemRepository } from '../repositories/system.js';
 import { BOOT, FakeTransport } from '../testing/fake-transport.js';
 import { DeviceGateway } from './gateway.js';
+import { DeviceLiveness } from './liveness.js';
 import { DeviceMirror } from './mirror.js';
 import { SentCommands } from './sent-commands.js';
 
@@ -32,10 +38,22 @@ beforeEach(() => {
   mirror = new DeviceMirror(clock);
   const sent = new SentCommands(clock);
   const jumps = new ClockJumps(clock, () => 0, log);
-  gateway = new DeviceGateway(transport, mirror, system, sent, jumps, () => commandId, log);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  gateway = new DeviceGateway(
+    transport,
+    mirror,
+    system,
+    sent,
+    jumps,
+    new DeviceLiveness(),
+    () => commandId,
+    log,
+  );
   gateway.start();
 });
 afterEach(() => {
+  gateway.stop();
+  vi.useRealTimers();
   db.$client.close();
 });
 
@@ -164,5 +182,114 @@ describe('device messages', () => {
     transport.handlers?.message(topic, text, false);
     expect(mirror.snapshot()).toEqual(before);
     expect(logs.map((line) => line.msg)).toEqual(['ignored invalid device message']);
+  });
+});
+
+describe('liveness', () => {
+  const REPORT_MS = REPORT_TIMEOUT_SEC * 1000;
+  const SILENCE_MS = DEVICE_SILENCE_TIMEOUT_SEC * 1000;
+  const freshState = () => {
+    receive(TOPICS.state, { ...BOOT, active: true, taps: [] });
+  };
+  /** As after a backend restart: the broker sends what it stored, then we ask for a report. */
+  const connectWithRetained = () => {
+    receive(TOPICS.status, { online: true }, true);
+    receive(TOPICS.state, { ...BOOT, active: true, taps: [] }, true);
+    transport.handlers?.connected();
+  };
+  const isOnline = () => mirror.snapshot().online;
+
+  it('counts the retained status until the report times out, then is offline', () => {
+    connectWithRetained();
+    vi.advanceTimersByTime(REPORT_MS - 1);
+    expect(isOnline()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(isOnline()).toBe(false);
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        level: 40,
+        reason: 'REPORT_TIMEOUT',
+        msg: expect.stringMatching(/^device silent/) as unknown,
+      }),
+    );
+  });
+
+  it('stays online when a fresh state answers the report in time', () => {
+    connectWithRetained();
+    vi.advanceTimersByTime(REPORT_MS - 1);
+    freshState();
+    vi.advanceTimersByTime(REPORT_MS);
+    expect(isOnline()).toBe(true);
+  });
+
+  it('does not take a retained state as the answer', () => {
+    connectWithRetained();
+    receive(TOPICS.state, { ...BOOT, active: true, taps: [] }, true);
+    vi.advanceTimersByTime(REPORT_MS);
+    expect(isOnline()).toBe(false);
+  });
+
+  it('is offline after 3 missed heartbeats, and each fresh state starts the wait again', () => {
+    receive(TOPICS.status, { online: true });
+    freshState();
+    vi.advanceTimersByTime(SILENCE_MS - 1);
+    freshState();
+    vi.advanceTimersByTime(SILENCE_MS - 1);
+    expect(isOnline()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(isOnline()).toBe(false);
+    expect(logs).toContainEqual(expect.objectContaining({ reason: 'HEARTBEAT_TIMEOUT' }));
+  });
+
+  it('does not let a later report push back an earlier one that is still waiting', () => {
+    connectWithRetained();
+    vi.advanceTimersByTime(REPORT_MS - 1);
+    transport.handlers?.connected();
+    vi.advanceTimersByTime(1);
+    expect(isOnline()).toBe(false);
+  });
+
+  it('is online again after a fresh state, and forgets the end times while silent', () => {
+    receive(TOPICS.status, { online: true });
+    receive(TOPICS.state, {
+      ...BOOT,
+      active: true,
+      taps: [{ tapId: 1, open: true, remainingSec: 600 }],
+    });
+    vi.advanceTimersByTime(SILENCE_MS);
+    expect(mirror.snapshot().taps).toEqual([{ tapId: 1, open: true, endsAt: undefined }]);
+    freshState();
+    expect(isOnline()).toBe(true);
+    expect(logs).toContainEqual(
+      expect.objectContaining({ msg: 'device reporting again after being silent' }),
+    );
+  });
+
+  it('needs a fresh state, not just a status, to be online again', () => {
+    connectWithRetained();
+    vi.advanceTimersByTime(REPORT_MS);
+    receive(TOPICS.status, { online: true });
+    expect(isOnline()).toBe(false);
+  });
+
+  it('tells the listeners when the device goes silent', () => {
+    let changed = 0;
+    gateway.addListener({ stateChanged: () => changed++ });
+    connectWithRetained();
+    changed = 0;
+    vi.advanceTimersByTime(REPORT_MS);
+    expect(changed).toBe(1);
+  });
+
+  it('stops waiting when the broker is lost', () => {
+    connectWithRetained();
+    transport.handlers?.disconnected();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not wait for a report that was not sent', () => {
+    transport.online = false;
+    transport.handlers?.connected();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

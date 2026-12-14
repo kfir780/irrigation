@@ -217,6 +217,26 @@ it('goes offline on the Last Will and then refuses commands with DEVICE_OFFLINE'
   expect(await send(url, 'PUT', SYSTEM_URL, { active: false })).toMatchObject(offline);
 });
 
+it('counts a silent device as offline, though the broker still says it is online', async () => {
+  const first = await startBackend();
+  const { connection } = startDevice();
+  await activate(first);
+  // Hangs while staying connected: no Last Will, so the retained status stays online.
+  connection.freeze();
+  await stopBackend(first);
+
+  const second = await startBackend();
+
+  // Online from the retained status at first; offline once its cmd/report gets no answer.
+  await vi.waitFor(() => {
+    expect(second.live.states.some((state) => state.online)).toBe(true);
+    expect(second.live.latest?.online).toBe(false);
+  }, WAIT);
+  const offline = { status: 409, body: { error: ERROR_CODES.DEVICE_OFFLINE } };
+  const { url } = second;
+  expect(await send(url, 'POST', `${TAPS_URL}/1/open`, { durationSec: 60 })).toMatchObject(offline);
+});
+
 it('publishes the saved mode again after the broker lost it', async () => {
   const running = await startBackend();
   const first = startDevice();

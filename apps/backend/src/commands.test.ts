@@ -2,10 +2,11 @@ import {
   commandAcceptedSchema,
   errorResponseSchema,
   MANUAL_MAX_DURATION_SEC,
+  REPORT_TIMEOUT_SEC,
   tapCommandSchema,
   TOPICS,
 } from '@irrigation/contract';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { EventRepository } from './repositories/events.js';
 import { BOOT } from './testing/fake-transport.js';
 import { buildTestApi } from './testing/test-api.js';
@@ -267,4 +268,26 @@ describe('while the device cannot be reached', () => {
     await refused(send(), 409, 'DEVICE_OFFLINE');
     expect(api.system.isActive()).toBe(true);
   });
+});
+
+// Its own API, built after the fake timers, so the liveness timers are fake too.
+it('returns DEVICE_OFFLINE once the device went silent, though its retained status says online', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const silent = buildTestApi({ now: () => now });
+  onTestFinished(async () => {
+    await silent.app.close();
+    vi.useRealTimers();
+  });
+  silent.system.setActive(true);
+  silent.transport.receive(TOPICS.status, { online: true }, true);
+  silent.transport.receive(TOPICS.state, { ...BOOT, active: true, taps: [] }, true);
+  silent.transport.handlers?.connected(); // Asks for a report, which never comes.
+  vi.advanceTimersByTime(REPORT_TIMEOUT_SEC * 1000);
+  const response = await silent.app.inject({
+    method: 'POST',
+    url: '/taps/1/open',
+    payload: { durationSec: 60 },
+  });
+  expect(response.statusCode).toBe(409);
+  expect(errorResponseSchema.parse(response.json()).error).toBe('DEVICE_OFFLINE');
 });
