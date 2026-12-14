@@ -117,6 +117,13 @@ describe('open', () => {
     expect(open(1, COMMAND_MAX_DURATION_SEC)).toEqual({ outcome: 'changed' });
   });
 
+  it('can have a lower max than the contract, like firmware with a different limit', () => {
+    device = new SimulatedDevice(TAP_IDS, () => now, newBootId, true, 'POWER_ON', 60);
+    expect(open(1, 61)).toEqual(rejection('DURATION_TOO_LONG'));
+    expect(openTaps()).toEqual([]);
+    expect(open(1, 60)).toEqual({ outcome: 'changed' });
+  });
+
   it('keeps the running timer when a new open is rejected', () => {
     open(1, 60);
     open(1, COMMAND_MAX_DURATION_SEC + 1);

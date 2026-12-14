@@ -3,3 +3,7 @@ packages:
   - packages/*
 allowBuilds:
   esbuild: false
+  # From testcontainers (integration tests only); each works without its build script.
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

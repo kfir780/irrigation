@@ -295,6 +295,7 @@ irrigation/
 - **Unit:** overlap validation (midnight crossing, week wrap), scheduler with an injected clock (restart mid-window, manual close then restart, inactive, offline, DST nights).
 - **API:** Fastify `inject()` for validation and status codes.
 - **Integration:** backend + real Mosquitto (Docker) + simulator: open → state → SSE, rejections, ESP32 offline (Last Will → `DEVICE_OFFLINE`).
+  - Uses `testcontainers` (a dev dependency only) to start `eclipse-mosquitto:2.1.4-alpine`, the same image as the dev broker and the Pi. Runs only with `pnpm test:integration`, never with `pnpm test`; needs Docker.
 - **Bench (hardware):** pull the ESP32's power with a relay on → relay drops; force a firmware hang → watchdog resets → all relays closed; reboot repeatedly → no relay clicks during boot.
 
 ## 11. Operations
