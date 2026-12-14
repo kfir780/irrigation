@@ -44,7 +44,7 @@ Wiring from the house to the valves already exists.
 - Open a tap manually with a chosen duration, **max 3 hours**. There is no open-without-limit.
 - Close a tap manually at any time.
 - Closing a tap during a scheduled run cancels that run; the next occurrence runs normally.
-- Manual open is **rejected** while the tap is running from a schedule.
+- Manual open is **rejected** while the tap is running from a schedule. Whether it is comes from the event log (the tap's latest `opened` event), not from memory, so it still holds after a backend restart.
 - If a tap is open manually and its schedule starts, the tap's end time becomes whichever is later.
 - The UI shows no Open button on a tap that is already open (only Close). If a manual open still reaches the backend for a manually open tap, it **only extends**: the end time becomes whichever is later, never shorter. This also counts opens that were sent but that the ESP32 has not answered yet, so two opens close together never shorten each other. Commands sent before an ESP32 restart are lost and no longer count.
 
@@ -338,6 +338,7 @@ irrigation/
 - Confirm valves are non-latching and normally closed.
 - Check whether the relay board is active-low, and how it is powered relative to the ESP32.
 - Final max schedule duration.
+- **Deploy on the Pi (`docker-compose.yml`, not written yet), decided:** Mosquitto with persistence (`persistence true`, `persistence_location` on a named volume), so retained messages survive a broker restart; the same image as development and tests, `eclipse-mosquitto:2.1.4-alpine`; username and password required, as in development. The same task adds the backend serving the built web app, and a health endpoint for the container's health check.
 - **RTC module (not in version 1):** after a power cut without internet, schedules wait until the internet is back (§7). An RTC module (e.g. DS3231) would fix that, but the backend would also have to accept it as a sign: `/sys/class/rtc/rtc0/hctosys` is 1 if the RTC set the clock at boot.
 - v2: log in the events history when the ESP32 goes silent (§4, Liveness) and when it is back online.
 - v2: `/history` screen, PWA install, remote access via VPN, OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.

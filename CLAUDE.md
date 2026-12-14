@@ -53,6 +53,8 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 - TypeScript strict; no `any` (use `unknown` and narrow). No non-null assertions without a comment explaining why.
 - **Backend layers:** routes (HTTP only: parse, call service, map result to status code) → services (business rules) → repositories (DB access). No business logic in route handlers, no SQL outside repositories.
 - **Inject dependencies** that touch the outside world: clock, MQTT client, DB. Services receive them as parameters, so tests can swap in fakes and the simulator.
+- **Classes:** services, repositories and other stateful components (MQTT transport, device mirror, scheduler, simulated device) are classes with constructor injection (`constructor(private readonly taps: TapRepository) {}`), not factory functions returning objects. Route registration stays plain functions, and route paths are constants (`routes/paths.ts`).
+- **Define first, then use:** put helper functions and private methods above the code that calls them, also inside classes (constructor, private helpers, then public methods).
 - **Errors:** one response shape for every error: `{ "error": "CODE", "message": "...", "details"?: {...} }`. Error codes are constants in `packages/contract`. Never swallow errors silently.
 - **Logging:** structured (pino), never `console.log` in backend code. Log every MQTT command published and every state/rejection received, with its `commandId`, so a command can be traced end to end.
 - **Config:** read from environment variables only, validated with zod at startup. Fail fast with a clear message if anything is missing.
@@ -88,6 +90,7 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 - Run lint, typecheck and tests before every commit.
 - Commit the lockfile (`pnpm-lock.yaml`). Never commit build output, `node_modules`, `.env` or the SQLite DB file.
 - When a task is done: push the branch and open a pull request to `main` describing what changed and how it was tested. Do not merge; the owner reviews and merges.
+- Before pushing more commits to an existing PR's branch, check that the PR is still open: the owner may have merged it meanwhile. Follow-ups to a merged PR go in a new PR.
 
 ## Safety rules (do not break)
 
