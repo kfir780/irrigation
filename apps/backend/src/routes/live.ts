@@ -10,7 +10,8 @@ function format({ event, data }: LiveEvent): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
-function openStream(live: LiveUpdates): Readable {
+/** One browser's SSE stream. Exported for tests, which pass a fake `subscribe`. */
+export function openStream(live: Pick<LiveUpdates, 'subscribe'>): Readable {
   const stream = new Readable({
     read() {
       // Nothing to fetch: the updates are pushed when they happen.

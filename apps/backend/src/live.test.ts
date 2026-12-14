@@ -1,4 +1,3 @@
-import { getDefaultHighWaterMark } from 'node:stream';
 import {
   commandAcceptedSchema,
   SSE_EVENTS,
@@ -7,7 +6,8 @@ import {
   TOPICS,
   type SseState,
 } from '@irrigation/contract';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { it as base, describe, expect, onTestFinished, vi } from 'vitest';
+import type { Clock } from './clock.js';
 import { CLOCK_CHECK_INTERVAL_MS } from './clock-sync.js';
 import { EventRepository } from './repositories/events.js';
 import { HEARTBEAT_MS } from './routes/live.js';
@@ -16,16 +16,6 @@ import { buildTestApi } from './testing/test-api.js';
 
 const NOW = new Date('2026-12-10T04:00:00.000Z');
 const commandId = '3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00';
-
-let api: ReturnType<typeof buildTestApi>;
-beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  api = buildTestApi({ now: () => NOW });
-});
-afterEach(async () => {
-  await api.app.close();
-  vi.useRealTimers();
-});
 
 /**
  * Waits until the assertion passes: streams pass data on when the event loop gets to it,
@@ -49,56 +39,129 @@ function parseBlocks(text: string): Block[] {
     });
 }
 
-/** Opens GET /events like a browser, and keeps everything it receives. */
-async function connect() {
-  const response = await api.app.inject({ url: '/events', payloadAsStream: true });
-  let text = '';
-  let closed = false;
-  const stream = response.stream();
-  stream.on('data', (chunk: Buffer) => (text += chunk.toString()));
-  stream.on('error', () => (closed = true));
-  stream.on('close', () => (closed = true));
+type Api = ReturnType<typeof buildTestApi>;
 
-  const blocks = () => parseBlocks(text);
-  const events = () => blocks().flatMap((block) => (block.kind === 'event' ? [block] : []));
-  const states = (): SseState[] =>
-    events()
-      .filter(({ event }) => event === SSE_EVENTS.state)
-      .map(({ data }) => sseStateSchema.parse(data));
-  return {
-    response,
-    /** 'ping' or the event name of each block, in order. */
-    kinds: () => blocks().map((block) => (block.kind === 'ping' ? 'ping' : block.event)),
-    events,
-    states,
-    latest: () => states().at(-1),
-    isClosed: () => closed,
-  };
+/** One browser's GET /events stream, keeping everything it received, parsed as it arrives. */
+class Browser {
+  private pending = '';
+  private readonly blocks: Block[] = [];
+  private readonly parsedStates: SseState[] = [];
+  private closed = false;
+
+  constructor(readonly response: Awaited<ReturnType<Api['app']['inject']>>) {
+    const stream = response.stream();
+    stream.on('data', (chunk: Buffer) => {
+      this.receive(chunk.toString());
+    });
+    stream.on('error', () => (this.closed = true));
+    stream.on('close', () => (this.closed = true));
+  }
+
+  private receive(text: string): void {
+    this.pending += text;
+    const end = this.pending.lastIndexOf('\n\n') + 2;
+    if (end < 2) return; // No complete block yet.
+    const complete = this.pending.slice(0, end);
+    this.pending = this.pending.slice(end);
+    for (const block of parseBlocks(complete)) {
+      this.blocks.push(block);
+      if (block.kind === 'event' && block.event === SSE_EVENTS.state) {
+        this.parsedStates.push(sseStateSchema.parse(block.data));
+      }
+    }
+  }
+
+  /** 'ping' or the event name of each block, in order. */
+  kinds(): string[] {
+    return this.blocks.map((block) => (block.kind === 'ping' ? 'ping' : block.event));
+  }
+
+  events() {
+    return this.blocks.flatMap((block) => (block.kind === 'event' ? [block] : []));
+  }
+
+  states(): readonly SseState[] {
+    return this.parsedStates;
+  }
+
+  latest(): SseState | undefined {
+    return this.parsedStates.at(-1);
+  }
+
+  isClosed(): boolean {
+    return this.closed;
+  }
 }
 
-type Browser = Awaited<ReturnType<typeof connect>>;
+/**
+ * One test's own API and helpers. Nothing is shared between tests, so code that keeps
+ * running after its test timed out can only reach its own, closed API, never the next test's.
+ */
+class Harness {
+  constructor(readonly api: Api) {}
 
-/** Waits for the state that every stream sends first. */
-async function connected(): Promise<Browser> {
-  const browser = await connect();
-  await until(() => {
-    expect(browser.states()).toHaveLength(1);
+  /** Opens GET /events like a browser. */
+  async connect(): Promise<Browser> {
+    return new Browser(await this.api.app.inject({ url: '/events', payloadAsStream: true }));
+  }
+
+  /** Opens GET /events and waits for the state that every stream sends first. */
+  async connected(): Promise<Browser> {
+    const browser = await this.connect();
+    await until(() => {
+      expect(browser.states()).toHaveLength(1);
+    });
+    return browser;
+  }
+
+  reportTap1(remainingSec?: number, retained = false): void {
+    const tap = remainingSec === undefined ? { open: false } : { open: true, remainingSec };
+    const taps = [
+      { tapId: 1, ...tap },
+      { tapId: 2, open: false },
+    ];
+    this.api.transport.receive(TOPICS.state, { ...BOOT, active: true, taps }, retained);
+  }
+
+  /** A change that always sends a state, to show that nothing else was sent before it. */
+  async sendMarker(browser: Browser): Promise<void> {
+    await this.api.app.inject({ method: 'PATCH', url: '/taps/2', payload: { name: 'Marker' } });
+    await until(() => {
+      expect(browser.latest()?.taps[1]?.name).toBe('Marker');
+    });
+  }
+}
+
+/** A Harness that is closed when its test ends, also when it timed out. */
+function newHarness(...options: Parameters<typeof buildTestApi>): Harness {
+  const api = buildTestApi(...options);
+  onTestFinished(async () => {
+    await api.app.close();
   });
-  return browser;
+  return new Harness(api);
 }
 
-function reportTap1(remainingSec?: number, retained = false): void {
-  const tap = remainingSec === undefined ? { open: false } : { open: true, remainingSec };
-  const taps = [
-    { tapId: 1, ...tap },
-    { tapId: 2, open: false },
-  ];
-  api.transport.receive(TOPICS.state, { ...BOOT, active: true, taps }, retained);
-}
+const it = base.extend<{ clock: Clock; t: Harness }>({
+  // Every test, before its API exists, so the API's intervals are fake too.
+  clock: [
+    // eslint-disable-next-line no-empty-pattern -- vitest reads a fixture's dependencies from this pattern.
+    async ({}, use) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      await use({ now: () => NOW });
+      vi.useRealTimers();
+    },
+    { auto: true },
+  ],
+  t: async ({ clock }, use) => {
+    const harness = new Harness(buildTestApi(clock));
+    await use(harness);
+    await harness.api.app.close();
+  },
+});
 
 describe('on connect', () => {
-  it('answers with an event stream that is not cached', async () => {
-    const { response } = await connect();
+  it('answers with an event stream that is not cached', async ({ t }) => {
+    const { response } = await t.connect();
     expect(response.statusCode).toBe(200);
     expect(response.headers).toMatchObject({
       'content-type': 'text/event-stream',
@@ -106,10 +169,10 @@ describe('on connect', () => {
     });
   });
 
-  it('sends the full state first', async () => {
-    api.transport.receive(TOPICS.status, { online: true });
-    reportTap1(600);
-    const browser = await connected();
+  it('sends the full state first', async ({ t }) => {
+    t.api.transport.receive(TOPICS.status, { online: true });
+    t.reportTap1(600);
+    const browser = await t.connected();
     expect(browser.kinds()[0]).toBe(SSE_EVENTS.state);
     expect(browser.states()[0]).toEqual({
       online: true,
@@ -128,11 +191,11 @@ describe('on connect', () => {
     });
   });
 
-  it.each([true, false])(
+  it.for([true, false])(
     'before the first report, sends the saved mode (%s) and no taps',
-    async (active) => {
-      api.system.setActive(active);
-      const browser = await connected();
+    async (active, { t }) => {
+      t.api.system.setActive(active);
+      const browser = await t.connected();
       expect(browser.states()[0]).toEqual({
         online: false,
         active,
@@ -142,16 +205,16 @@ describe('on connect', () => {
     },
   );
 
-  it('has no HEAD route, which would leave a stream open', async () => {
-    const { statusCode } = await api.app.inject({ method: 'HEAD', url: '/events' });
+  it('has no HEAD route, which would leave a stream open', async ({ t }) => {
+    const { statusCode } = await t.api.app.inject({ method: 'HEAD', url: '/events' });
     expect(statusCode).toBe(404);
   });
 });
 
 describe('state updates', () => {
-  it('reach every browser when the device reports', async () => {
-    const browsers = [await connected(), await connected()];
-    reportTap1(60);
+  it('reach every browser when the device reports', async ({ t }) => {
+    const browsers = [await t.connected(), await t.connected()];
+    t.reportTap1(60);
     for (const browser of browsers) {
       await until(() => {
         expect(browser.latest()?.taps[0]).toMatchObject({ tapId: 1, open: true });
@@ -159,87 +222,79 @@ describe('state updates', () => {
     }
   });
 
-  it('follow the device and the broker going online and offline', async () => {
-    const browser = await connected();
+  it('follow the device and the broker going online and offline', async ({ t }) => {
+    const browser = await t.connected();
     const online = (expected: boolean) =>
       until(() => {
         expect(browser.latest()?.online).toBe(expected);
       });
-    api.transport.receive(TOPICS.status, { online: true });
+    t.api.transport.receive(TOPICS.status, { online: true });
     await online(true);
-    api.transport.receive(TOPICS.status, { online: false });
+    t.api.transport.receive(TOPICS.status, { online: false });
     await online(false);
-    api.transport.receive(TOPICS.status, { online: true });
+    t.api.transport.receive(TOPICS.status, { online: true });
     await online(true);
-    api.transport.handlers?.disconnected();
+    t.api.transport.handlers?.disconnected();
     await online(false);
   });
 
-  it('have no end time while it is unknown', async () => {
-    const browser = await connected();
-    reportTap1(60, true);
+  it('have no end time while it is unknown', async ({ t }) => {
+    const browser = await t.connected();
+    t.reportTap1(60, true);
     await until(() => {
       expect(browser.latest()?.taps[0]).toEqual({ tapId: 1, name: 'Tap 1', open: true });
     });
   });
 
-  it.each(['schedule', 'manual'] as const)('say that the source is %s', async (source) => {
-    const browser = await connected();
-    new EventRepository(api.db).add({ tapId: 1, type: 'opened', source }, NOW);
-    reportTap1(60);
+  it.for(['schedule', 'manual'] as const)('say that the source is %s', async (source, { t }) => {
+    const browser = await t.connected();
+    new EventRepository(t.api.db).add({ tapId: 1, type: 'opened', source }, NOW);
+    t.reportTap1(60);
     await until(() => {
       expect(browser.latest()?.taps[0]).toMatchObject({ open: true, source });
     });
-    reportTap1();
+    t.reportTap1();
     await until(() => {
       expect(browser.latest()?.taps[0]).toEqual({ tapId: 1, name: 'Tap 1', open: false });
     });
   });
 
-  it('include a new tap name at once', async () => {
-    reportTap1();
-    const browser = await connected();
-    await api.app.inject({ method: 'PATCH', url: '/taps/1', payload: { name: 'Roses' } });
+  it('include a new tap name at once', async ({ t }) => {
+    t.reportTap1();
+    const browser = await t.connected();
+    await t.api.app.inject({ method: 'PATCH', url: '/taps/1', payload: { name: 'Roses' } });
     await until(() => {
       expect(browser.latest()?.taps[0]?.name).toBe('Roses');
     });
   });
 
-  /** A change that always sends a state, to show that nothing else was sent before it. */
-  async function sendMarker(browser: Browser): Promise<void> {
-    await api.app.inject({ method: 'PATCH', url: '/taps/2', payload: { name: 'Marker' } });
-    await until(() => {
-      expect(browser.latest()?.taps[1]?.name).toBe('Marker');
-    });
-  }
-
-  it('are not sent for a command, only for what the device reports', async () => {
-    api.system.setActive(true);
-    api.transport.receive(TOPICS.status, { online: true });
-    reportTap1();
-    const browser = await connected();
-    const { statusCode } = await api.app.inject({
+  it('are not sent for a command, only for what the device reports', async ({ t }) => {
+    t.api.system.setActive(true);
+    t.api.transport.receive(TOPICS.status, { online: true });
+    t.reportTap1();
+    const browser = await t.connected();
+    const { statusCode } = await t.api.app.inject({
       method: 'POST',
       url: '/taps/1/open',
       payload: { durationSec: 60 },
     });
     expect(statusCode).toBe(202);
-    await sendMarker(browser);
+    await t.sendMarker(browser);
     expect(browser.kinds()).toEqual([SSE_EVENTS.state, SSE_EVENTS.state]); // First and marker.
   });
 
-  it('are not sent for an invalid message', async () => {
-    reportTap1();
-    const browser = await connected();
-    api.transport.receive(TOPICS.state, { active: true });
-    await sendMarker(browser);
+  it('are not sent for an invalid message', async ({ t }) => {
+    t.reportTap1();
+    const browser = await t.connected();
+    t.api.transport.receive(TOPICS.state, { active: true });
+    await t.sendMarker(browser);
     expect(browser.kinds()).toEqual([SSE_EVENTS.state, SSE_EVENTS.state]); // First and marker.
   });
 });
 
-it('sends command-rejected with the commandId and reason', async () => {
-  const browser = await connected();
-  api.transport.receive(TOPICS.eventRejected, { commandId, reason: 'SYSTEM_INACTIVE' });
+it('sends command-rejected with the commandId and reason', async ({ t }) => {
+  const browser = await t.connected();
+  t.api.transport.receive(TOPICS.eventRejected, { commandId, reason: 'SYSTEM_INACTIVE' });
   await until(() => {
     expect(browser.events().slice(1)).toEqual([
       {
@@ -252,17 +307,17 @@ it('sends command-rejected with the commandId and reason', async () => {
   expect(sseCommandRejectedSchema.safeParse(browser.events()[1]?.data).success).toBe(true);
 });
 
-it('says which tap a rejected command was for', async () => {
-  api.system.setActive(true);
-  api.transport.receive(TOPICS.status, { online: true });
-  const browser = await connected();
-  const opened = await api.app.inject({
+it('says which tap a rejected command was for', async ({ t }) => {
+  t.api.system.setActive(true);
+  t.api.transport.receive(TOPICS.status, { online: true });
+  const browser = await t.connected();
+  const opened = await t.api.app.inject({
     method: 'POST',
     url: '/taps/2/open',
     payload: { durationSec: 60 },
   });
   const { commandId: sentId } = commandAcceptedSchema.parse(opened.json());
-  api.transport.receive(TOPICS.eventRejected, { commandId: sentId, reason: 'SYSTEM_INACTIVE' });
+  t.api.transport.receive(TOPICS.eventRejected, { commandId: sentId, reason: 'SYSTEM_INACTIVE' });
   await until(() => {
     expect(browser.events().slice(1)).toEqual([
       {
@@ -275,11 +330,11 @@ it('says which tap a rejected command was for', async () => {
 });
 
 describe('the connection', () => {
-  it('gets a ping every 30 seconds', async () => {
-    const browser = await connect();
+  it('gets a ping every 30 seconds', async ({ t }) => {
+    const browser = await t.connect();
     // No waiting before this report: each retry of until() would move the fake clock.
     vi.advanceTimersByTime(HEARTBEAT_MS - 1);
-    reportTap1(); // Arrives after anything sent before it.
+    t.reportTap1(); // Arrives after anything sent before it.
     await until(() => {
       expect(browser.states()).toHaveLength(2);
     });
@@ -291,42 +346,26 @@ describe('the connection', () => {
     });
   });
 
-  it('is cleaned up when the browser leaves', async () => {
-    const { response } = await connect();
-    const other = await connected();
+  it('is cleaned up when the browser leaves', async ({ t }) => {
+    const { response } = await t.connect();
+    const other = await t.connected();
     expect(vi.getTimerCount()).toBe(2);
     response.raw.res.destroy(); // What the server sees when the connection is lost.
     await until(() => {
       expect(vi.getTimerCount()).toBe(1);
     });
-    reportTap1(60);
+    t.reportTap1(60);
     await until(() => {
       expect(other.latest()?.taps).toHaveLength(2);
     });
   });
 
-  it('is closed when the browser stops reading, instead of filling the memory', async () => {
-    await api.app.inject({ url: '/events', payloadAsStream: true }); // Never read.
-    const other = await connected();
-    expect(vi.getTimerCount()).toBe(2);
-    // All in one go: between event loop turns, the test client's socket lets the server's
-    // buffer drain, so spaced-out reports might never fill it. Both the test client's buffer
-    // and the server's must fill, and their default size depends on the platform (16 KiB on
-    // Windows, 64 KiB on Linux), so the count comes from it. Each state event is over 100 bytes.
-    const reports = Math.ceil((4 * getDefaultHighWaterMark(false)) / 100);
-    for (let i = 0; i < reports; i++) reportTap1(60);
-    await until(() => {
-      expect(vi.getTimerCount()).toBe(1);
-    });
-    await until(() => {
-      expect(other.states()).toHaveLength(reports + 1); // The reading browser got them all.
-    });
-    expect(other.isClosed()).toBe(false);
-  });
+  // A browser that stops reading is closed: see routes/live-stream.test.ts. Over HTTP it
+  // depends on the test client's and the OS's buffers, which differ between Windows and Linux.
 
-  it('is closed when the backend shuts down', async () => {
-    const browser = await connect();
-    await api.app.close();
+  it('is closed when the backend shuts down', async ({ t }) => {
+    const browser = await t.connect();
+    await t.api.app.close();
     await until(() => {
       expect(browser.isClosed()).toBe(true);
     });
@@ -334,11 +373,11 @@ describe('the connection', () => {
   });
 });
 
-it('tells the browser when the clock gets synced', async () => {
-  await api.app.close();
+// Builds its own harness, with a clock that is not synced yet.
+it('tells the browser when the clock gets synced', async ({ clock }) => {
   let synced = false;
-  api = buildTestApi({ now: () => NOW }, { isClockSynced: () => synced });
-  const browser = await connected();
+  const t = newHarness(clock, { isClockSynced: () => synced });
+  const browser = await t.connected();
   expect(browser.latest()?.clockSynced).toBe(false);
   synced = true;
   vi.advanceTimersByTime(CLOCK_CHECK_INTERVAL_MS);
