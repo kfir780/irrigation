@@ -56,6 +56,8 @@ export const events = sqliteTable(
     reason: text('reason'),
     /** On `opened`: the device's bootId. Another one later means that it restarted. */
     bootId: text('boot_id'),
+    /** The command that caused the event, if any (DESIGN.md §6). */
+    commandId: text('command_id'),
     at: text('at').notNull(),
   },
   (table) => [

@@ -162,6 +162,7 @@ describe('event repository', () => {
       scheduleId: null,
       occurrenceDate: null,
       reason: 'UNKNOWN_TAP',
+      commandId: null,
       at: T1.toISOString(),
     });
   });

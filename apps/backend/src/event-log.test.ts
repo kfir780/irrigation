@@ -427,3 +427,61 @@ describe('rejected', () => {
     expect(lines()).toEqual([]);
   });
 });
+
+describe('command id', () => {
+  /** The history as short lines with the command id, e.g. "opened manual <id>". */
+  const withIds = () =>
+    history().map(({ type, source, commandId }) => `${type} ${source} ${commandId ?? 'null'}`);
+
+  it('is the open and the close command of a manual run', async () => {
+    const open = await send('open');
+    report({ 1: 600 });
+    const close = await send('close');
+    report({});
+    expect(withIds()).toEqual([`opened manual ${open}`, `closed manual ${close}`]);
+  });
+
+  it('is the open command of a schedule, also when it extends a manual run', async () => {
+    const manual = await send('open', 1, 300);
+    report({ 1: 300 });
+    const scheduled = api.gateway.sendOpen(1, 600, { scheduleId: 7, occurrenceDate: '2026-12-10' });
+    report({ 1: 600 });
+    expect(withIds()).toEqual([`opened manual ${manual}`, `opened schedule ${String(scheduled)}`]);
+  });
+
+  it('is the rejected command', async () => {
+    const commandId = await send('open');
+    api.transport.receive(TOPICS.eventRejected, { commandId, reason: 'SYSTEM_INACTIVE' });
+    expect(withIds()).toEqual([`rejected manual ${commandId}`]);
+  });
+
+  it('is null for an open that no command of ours asked for', () => {
+    report({ 1: 60 });
+    expect(withIds()).toEqual(['opened manual null']);
+  });
+
+  it('is null for a close by timeout', async () => {
+    await send('open', 1, 10);
+    report({ 1: 10 });
+    wait(10_000);
+    report({});
+    expect(withIds().at(-1)).toBe('closed timeout null');
+  });
+
+  it('is null for a close by the system', async () => {
+    await send('open');
+    report({ 1: 600 });
+    await setActive(false);
+    report({}, { active: false });
+    expect(withIds().at(-1)).toBe('closed system null');
+  });
+
+  it('is null for a close by a restart, also with a close command on its way', async () => {
+    await send('open');
+    report({ 1: 600 });
+    await send('close');
+    reboot('WATCHDOG');
+    report({});
+    expect(withIds().at(-1)).toBe('closed boot null');
+  });
+});

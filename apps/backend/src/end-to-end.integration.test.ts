@@ -184,12 +184,12 @@ it('passes a rejection from the device to SSE with the same commandId, and logs 
   expect(tap(running.live.latest, 1)?.open).toBe(false);
 
   // The event log is written before SSE hears of it (listeners are called in order).
-  // The events table has no commandId column, so the row is matched by tap, source and reason.
   const db = openDatabase(join(dataDir, DB_FILE));
   try {
     const logged = new EventRepository(db).list().filter((event) => event.type === 'rejected');
     expect(logged).toEqual([
       expect.objectContaining({
+        commandId,
         tapId: 1,
         source: 'manual',
         reason: REJECTION_REASONS.DURATION_TOO_LONG,
