@@ -1,3 +1,4 @@
+import { getDefaultHighWaterMark } from 'node:stream';
 import {
   commandAcceptedSchema,
   SSE_EVENTS,
@@ -309,8 +310,10 @@ describe('the connection', () => {
     const other = await connected();
     expect(vi.getTimerCount()).toBe(2);
     // All in one go: between event loop turns, the test client's socket lets the server's
-    // buffer drain, so spaced-out reports might never fill it. About 160 reports fill it.
-    const reports = 500;
+    // buffer drain, so spaced-out reports might never fill it. Both the test client's buffer
+    // and the server's must fill, and their default size depends on the platform (16 KiB on
+    // Windows, 64 KiB on Linux), so the count comes from it. Each state event is over 100 bytes.
+    const reports = Math.ceil((4 * getDefaultHighWaterMark(false)) / 100);
     for (let i = 0; i < reports; i++) reportTap1(60);
     await until(() => {
       expect(vi.getTimerCount()).toBe(1);
