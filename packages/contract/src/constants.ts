@@ -35,6 +35,15 @@ export const COMMAND_MAX_DURATION_SEC = Math.max(
 /** While any tap is open, the ESP32 publishes its state at least this often (DESIGN.md §3). */
 export const STATE_REPORT_INTERVAL_SEC = 30;
 
+/** While all taps are closed, the ESP32 publishes its state at least this often: its heartbeat. */
+export const STATE_HEARTBEAT_INTERVAL_SEC = 60;
+
+/** The backend marks the ESP32 offline if no fresh state answers a `cmd/report` this soon (DESIGN.md §4). */
+export const REPORT_TIMEOUT_SEC = 10;
+
+/** The backend marks the ESP32 offline after this long without a fresh state: 3 missed heartbeats. */
+export const DEVICE_SILENCE_TIMEOUT_SEC = 3 * STATE_HEARTBEAT_INTERVAL_SEC + 10;
+
 export interface TopicSpec {
   readonly topic: string;
   readonly qos: 0 | 1 | 2;

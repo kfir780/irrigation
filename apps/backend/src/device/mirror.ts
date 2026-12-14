@@ -26,6 +26,8 @@ export interface DeviceSnapshot {
 /** What the ESP32 last reported. Only its messages change it, never our own commands. */
 export class DeviceMirror {
   private online = false;
+  /** No fresh state arrived in time (DESIGN.md §4, Liveness). Only a fresh state ends it. */
+  private silent = false;
   private active: boolean | undefined;
   private taps: readonly MirroredTap[] = [];
   private boot: DeviceBoot | undefined;
@@ -43,6 +45,7 @@ export class DeviceMirror {
   updateState(state: DeviceState, retained: boolean): void {
     const { bootId, uptimeSec, resetReason, active, taps } = state;
     const now = this.clock.now().getTime();
+    if (!retained) this.silent = false;
     this.active = active;
     this.boot = retained
       ? undefined
@@ -75,7 +78,25 @@ export class DeviceMirror {
     this.forgetTimes();
   }
 
+  /**
+   * No fresh state arrived in time: offline, whatever the retained status says, until a fresh
+   * state arrives. Its taps may change meanwhile, so we no longer know its times.
+   */
+  markSilent(): void {
+    this.silent = true;
+    this.forgetTimes();
+  }
+
+  isSilent(): boolean {
+    return this.silent;
+  }
+
   snapshot(): DeviceSnapshot {
-    return { online: this.online, active: this.active, taps: this.taps, boot: this.boot };
+    return {
+      online: this.online && !this.silent,
+      active: this.active,
+      taps: this.taps,
+      boot: this.boot,
+    };
   }
 }

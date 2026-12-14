@@ -11,6 +11,7 @@ export class DeviceConnection {
   private readonly client: MqttClient;
   private readonly messages: DeviceMessages;
   private timer: NodeJS.Timeout | undefined;
+  private frozen = false;
 
   constructor(
     config: Config,
@@ -67,6 +68,7 @@ export class DeviceConnection {
       this.subscribe();
     });
     this.client.on('message', (topic, payload) => {
+      if (this.frozen) return;
       this.messages.receive(topic, payload.toString());
     });
     this.client.on('close', () => {
@@ -89,6 +91,15 @@ export class DeviceConnection {
   async crash(): Promise<void> {
     clearInterval(this.timer);
     await this.client.endAsync(true);
+  }
+
+  /**
+   * Stops answering and publishing, but stays connected, like firmware that hangs while its
+   * network keeps running: the broker sees no reason to publish the Last Will. For tests.
+   */
+  freeze(): void {
+    this.frozen = true;
+    clearInterval(this.timer);
   }
 
   /** A clean disconnect does not trigger the Last Will, so it says goodbye first. */

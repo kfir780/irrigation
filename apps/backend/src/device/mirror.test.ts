@@ -31,6 +31,28 @@ it('follows the status of the device', () => {
   expect(mirror.snapshot().online).toBe(false);
 });
 
+describe('silent', () => {
+  it('is offline while silent, whatever the status says, until a fresh state arrives', () => {
+    mirror.updateStatus({ online: true });
+    mirror.updateState(state, false);
+    mirror.markSilent();
+    expect(mirror.snapshot().online).toBe(false);
+    expect(mirror.snapshot().taps[0]?.endsAt).toBeUndefined();
+    mirror.updateStatus({ online: true });
+    mirror.updateState(state, true);
+    expect(mirror.isSilent()).toBe(true);
+    mirror.updateState(state, false);
+    expect(mirror.snapshot().online).toBe(true);
+    expect(mirror.isSilent()).toBe(false);
+  });
+
+  it('is still offline after a fresh state if the status says so', () => {
+    mirror.markSilent();
+    mirror.updateState(state, false);
+    expect(mirror.snapshot().online).toBe(false);
+  });
+});
+
 describe('boot', () => {
   it('is known from a fresh state only', () => {
     mirror.updateState(state, true);
