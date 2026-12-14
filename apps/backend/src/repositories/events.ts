@@ -23,6 +23,11 @@ export class EventRepository {
       .get();
   }
 
+  /** The whole log, oldest first: by id, so a clock correction cannot change the order. */
+  list(): Event[] {
+    return this.db.select().from(events).orderBy(events.id).all();
+  }
+
   /**
    * The `opened` or `skipped` event of an occurrence. If there is one, the
    * occurrence is already handled and must not run again (DESIGN.md §7).

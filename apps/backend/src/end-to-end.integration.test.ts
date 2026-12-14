@@ -9,11 +9,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Backend } from './backend.js';
 import { systemClock } from './clock.js';
 import type { Config } from './config.js';
+import { openDatabase } from './db/database.js';
+import { EventRepository } from './repositories/events.js';
 import { EVENTS_URL, SYSTEM_URL, TAPS_URL } from './routes/paths.js';
 import { TestBroker } from './testing/broker.js';
 import { SseClient } from './testing/sse-client.js';
 
 const TAP_IDS = [1, 2, 3, 4, 5, 6];
+/** In each test's own temp folder. */
+const DB_FILE = 'irrigation.db';
 /** Real MQTT round trips; the backend reconnects to a restarted broker after 5 s. */
 const WAIT = { timeout: 15_000, interval: 50 };
 
@@ -51,7 +55,7 @@ async function startBackend(): Promise<RunningBackend> {
     port: 0,
     host: '127.0.0.1',
     logLevel: 'silent',
-    dbPath: join(dataDir, 'irrigation.db'), // The same file after a restart.
+    dbPath: join(dataDir, DB_FILE), // The same file after a restart.
     mqttUrl: broker.url,
     mqttUsername: broker.username,
     mqttPassword: broker.password,
@@ -163,7 +167,7 @@ it('closes an open tap on request', async () => {
   expect(device.anyOpen).toBe(false);
 });
 
-it('passes a rejection from the device to SSE with the same commandId', async () => {
+it('passes a rejection from the device to SSE with the same commandId, and logs it', async () => {
   const running = await startBackend();
   startDevice(60); // Lower than the backend's max, so only the device refuses.
   await activate(running);
@@ -178,6 +182,22 @@ it('passes a rejection from the device to SSE with the same commandId', async ()
     ]);
   }, WAIT);
   expect(tap(running.live.latest, 1)?.open).toBe(false);
+
+  // The event log is written before SSE hears of it (listeners are called in order).
+  // The events table has no commandId column, so the row is matched by tap, source and reason.
+  const db = openDatabase(join(dataDir, DB_FILE));
+  try {
+    const logged = new EventRepository(db).list().filter((event) => event.type === 'rejected');
+    expect(logged).toEqual([
+      expect.objectContaining({
+        tapId: 1,
+        source: 'manual',
+        reason: REJECTION_REASONS.DURATION_TOO_LONG,
+      }),
+    ]);
+  } finally {
+    db.$client.close();
+  }
 });
 
 it('goes offline on the Last Will and then refuses commands with DEVICE_OFFLINE', async () => {
