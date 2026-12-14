@@ -194,7 +194,7 @@ schedules   id, tap_id, days (SUN..SAT), start_time (HH:mm), duration_sec, enabl
 system      active                       (single row; desired mode)
 events      id, tap_id?, type (opened|closed|skipped|rejected),
             source (schedule|manual|timeout|system|boot),
-            schedule_id?, occurrence_date?, reason?, boot_id?, at
+            schedule_id?, occurrence_date?, reason?, boot_id?, command_id?, at
 ```
 
 - Main tap is not in `taps`; only the firmware knows it.
@@ -213,6 +213,11 @@ events      id, tap_id?, type (opened|closed|skipped|rejected),
 - `boot_id` is set on `opened` events: the `bootId` of the ESP32 when the tap opened. It is saved, so a restart is also found if the backend was down, and whatever the Pi's clock says after a power cut.
 - A `closed` event carries the `schedule_id` and `occurrence_date` of the open it ends.
 - `rejected` is logged with the tap and reason if the command was sent in the last 30 seconds; other rejections are only in the backend's log output.
+- `command_id` is the `commandId` of the command that caused the event, so an event can be traced to its command (and to a `command-rejected` SSE event):
+  - `opened`: the open command the ESP32 answered, manual or from a schedule. Null if no sent open matches (e.g. the tap was found open after the backend was down).
+  - `closed`: the close command, when the source is `manual`. Null for `timeout`, `boot` and `system` (`cmd/active` is not tracked per tap).
+  - `rejected`: the rejected command.
+  - `skipped`: null; no command was sent.
 
 ### Overlap validation
 
