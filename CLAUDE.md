@@ -64,6 +64,9 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 - Every change comes with tests. Tests are deterministic: fake clock, no real `setTimeout`/sleeps, no network in unit tests.
 - Never weaken or delete a failing test to make it pass. If you think a test is wrong, say so and explain why.
 - Bug fixes start with a test that reproduces the bug.
+- While iterating, run only the tests related to the files you changed (`pnpm --filter <pkg> test -- <pattern>`, or `pnpm exec vitest related --run <files>`). Run the full `pnpm test` once, before committing.
+- Don't run `pnpm test:integration` locally unless the change touches MQTT, the broker setup or the integration tests; CI runs it on every PR.
+- Live runs against the simulator and Mosquitto only for PRs that change the scheduler, commands or MQTT handling, or when the owner asks. Keep them short.
 
 ## Firmware rules
 
