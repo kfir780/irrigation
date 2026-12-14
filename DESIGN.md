@@ -92,6 +92,10 @@ Wiring from the house to the valves already exists.
   - **every 30 seconds while any tap is open** (`STATE_REPORT_INTERVAL_SEC` in `packages/contract`), counted from the last state it published;
   - **immediately when asked** with `cmd/report`.
 - Says in every state which boot it is in, why it booted and how long ago (see §4).
+- **Network:**
+  - Finds the broker by hostname over mDNS (e.g. `irrigation.local`), never by a fixed IP.
+  - Wi-Fi credentials are stored in flash (NVS), not compiled in. If it cannot connect, it starts a **password-protected setup access point** with a captive portal (e.g. WiFiManager) to enter new Wi-Fi details. **All relays stay closed in setup mode.**
+  - While it cannot reach the network, nothing waters (no schedules run without the Pi). This is safe, but must be visible: the app shows the device as offline (`online: false`) and commands return `DEVICE_OFFLINE` (§5).
 
 **Backend (Pi)**:
 
@@ -283,7 +287,7 @@ irrigation/
 └─ CLAUDE.md
 ```
 
-- Secrets (Wi-Fi, MQTT credentials) are never committed: `.env` and `firmware/secrets.h` are gitignored, with committed `.example` files.
+- Secrets (MQTT credentials, the setup access point password) are never committed: `.env` and `firmware/secrets.h` are gitignored, with committed `.example` files. The ESP32's Wi-Fi credentials are not in the repo at all: they are entered through the setup access point and kept in NVS (§3).
 - The firmware cannot import the TS contract; it follows §4 of this document.
 
 ## 10. Testing
@@ -297,6 +301,8 @@ irrigation/
 
 - Daily backup of the SQLite file off the Pi. Use SQLite's backup (`.backup` or `VACUUM INTO`), not a plain file copy: in WAL mode recent changes may still be in the `-wal` file.
 - Pi power supply: use a solid 5V/3A adapter; undervoltage causes random reboots.
+- Pi network: **Ethernet preferred**, Wi-Fi supported. With Wi-Fi, deployment disables Wi-Fi power saving on the Pi (a known cause of random disconnects).
+- The Pi is reached by hostname over mDNS (e.g. `irrigation.local`), never a fixed IP: the ESP32 finds the broker this way, and browsers open the web app this way.
 - Before cutover: label the old computer's wiring and keep it as a fallback; check each valve's manual override.
 
 ## 12. Build order
