@@ -162,8 +162,17 @@ describe('event repository', () => {
       scheduleId: null,
       occurrenceDate: null,
       reason: 'UNKNOWN_TAP',
+      commandId: null,
       at: T1.toISOString(),
     });
+  });
+
+  it('lists the whole log by id, not by time', () => {
+    const events = new EventRepository(db);
+    expect(events.list()).toEqual([]);
+    const first = events.add(manual, T2);
+    const second = events.add({ ...manual, type: 'closed' }, T1); // The clock went back.
+    expect(events.list()).toEqual([first, second]);
   });
 
   it.each(['opened', 'skipped'] as const)('finds an occurrence handled by %s', (type) => {

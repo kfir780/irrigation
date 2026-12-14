@@ -1,8 +1,8 @@
-import type { TapId } from '@irrigation/contract';
+import type { CommandId, TapId } from '@irrigation/contract';
 import type { Clock } from '../clock.js';
 import type { DeviceListener, RejectedCommand } from '../device/gateway.js';
 import type { DeviceBoot, DeviceMirror, MirroredTap } from '../device/mirror.js';
-import type { ScheduleRun, SentCommands } from '../device/sent-commands.js';
+import type { ScheduleRun, SentCommand, SentCommands } from '../device/sent-commands.js';
 import type { Event, EventRepository } from '../repositories/events.js';
 import type { TapRepository } from '../repositories/taps.js';
 
@@ -34,17 +34,27 @@ export class EventLog implements DeviceListener {
     opened: Event,
     active: boolean | undefined,
     boot: DeviceBoot,
-  ): Pick<Event, 'source'> & { reason?: string } {
+  ): Pick<Event, 'source'> & { reason?: string; commandId?: CommandId } {
     if (this.closedByBoot(opened, this.endsAt.get(tapId), boot)) {
       return { source: 'boot', reason: boot.resetReason };
     }
-    if (this.sent.confirm(tapId, 'close')) return { source: 'manual' };
+    const close = this.sent.confirm(tapId, 'close');
+    if (close) return { source: 'manual', commandId: close.commandId };
     return { source: active === false ? 'system' : 'timeout' };
   }
 
-  private addOpened(tapId: TapId, { bootId }: DeviceBoot, run?: ScheduleRun): void {
+  /** `open` is the command that the device answered, if any. */
+  private addOpened(
+    tapId: TapId,
+    { bootId }: DeviceBoot,
+    open: SentCommand | undefined,
+    run?: ScheduleRun,
+  ): void {
     const source = run ? 'schedule' : 'manual';
-    this.events.add({ tapId, type: 'opened', source, ...run, bootId }, this.clock.now());
+    this.events.add(
+      { tapId, type: 'opened', source, ...run, bootId, commandId: open?.commandId },
+      this.clock.now(),
+    );
   }
 
   /** An occurrence has only one `opened` event, also if its open was sent twice. */
@@ -59,12 +69,13 @@ export class EventLog implements DeviceListener {
    */
   private logOpen({ tapId, endsAt }: MirroredTap, last: Event | undefined, boot: DeviceBoot): void {
     if (last?.type !== 'opened') {
-      this.addOpened(tapId, boot, this.notLogged(this.sent.confirm(tapId, 'open')?.run));
+      const open = this.sent.confirm(tapId, 'open');
+      this.addOpened(tapId, boot, open, this.notLogged(open?.run));
     }
     if (!endsAt) return;
-    for (const { run } of this.sent.confirmOpenUntil(tapId, endsAt)) {
-      const started = this.notLogged(run);
-      if (started) this.addOpened(tapId, boot, started);
+    for (const open of this.sent.confirmOpenUntil(tapId, endsAt)) {
+      const started = this.notLogged(open.run);
+      if (started) this.addOpened(tapId, boot, open, started);
     }
   }
 
@@ -98,9 +109,12 @@ export class EventLog implements DeviceListener {
   }
 
   /** Without a tap it is not one of our recent commands, so there is nothing to tell. */
-  commandRejected({ tapId, reason, run }: RejectedCommand): void {
+  commandRejected({ commandId, tapId, reason, run }: RejectedCommand): void {
     if (tapId === undefined) return;
     const source = run ? 'schedule' : 'manual';
-    this.events.add({ tapId, type: 'rejected', source, ...run, reason }, this.clock.now());
+    this.events.add(
+      { tapId, type: 'rejected', source, ...run, reason, commandId },
+      this.clock.now(),
+    );
   }
 }
