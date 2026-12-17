@@ -7,6 +7,7 @@ import { rejectionReasonSchema } from './mqtt.js';
 export const SSE_EVENTS = {
   state: 'state',
   commandRejected: 'command-rejected',
+  ping: 'ping',
 } as const;
 
 export const tapSourceSchema = z.enum(['schedule', 'manual']);
@@ -36,7 +37,14 @@ export const sseCommandRejectedSchema = z.object({
   reason: rejectionReasonSchema,
 });
 
+/**
+ * `event: ping`: shows that the connection still works. A real event, not a comment, because
+ * browsers hide comments from the page. It has data because they also drop events without it.
+ */
+export const ssePingSchema = z.object({});
+
 export type TapSource = z.infer<typeof tapSourceSchema>;
 export type SseTapState = z.infer<typeof sseTapStateSchema>;
 export type SseState = z.infer<typeof sseStateSchema>;
 export type SseCommandRejected = z.infer<typeof sseCommandRejectedSchema>;
+export type SsePing = z.infer<typeof ssePingSchema>;

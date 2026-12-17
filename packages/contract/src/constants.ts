@@ -44,6 +44,15 @@ export const REPORT_TIMEOUT_SEC = 10;
 /** The backend marks the ESP32 offline after this long without a fresh state: 3 missed heartbeats. */
 export const DEVICE_SILENCE_TIMEOUT_SEC = 3 * STATE_HEARTBEAT_INTERVAL_SEC + 10;
 
+/** The backend sends a `ping` event on every SSE stream this often (DESIGN.md §5). */
+export const SSE_PING_INTERVAL_SEC = 30;
+
+/**
+ * The web app reconnects after this long without any SSE event: 2 missed pings plus a margin.
+ * Counted from the last event of any kind, not only pings.
+ */
+export const SSE_SILENCE_TIMEOUT_SEC = 2 * SSE_PING_INTERVAL_SEC + 15;
+
 export interface TopicSpec {
   readonly topic: string;
   readonly qos: 0 | 1 | 2;

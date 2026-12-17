@@ -10,7 +10,7 @@ import { it as base, describe, expect, onTestFinished, vi } from 'vitest';
 import type { Clock } from './clock.js';
 import { CLOCK_CHECK_INTERVAL_MS } from './clock-sync.js';
 import { EventRepository } from './repositories/events.js';
-import { HEARTBEAT_MS } from './routes/live.js';
+import { PING_INTERVAL_MS } from './routes/live.js';
 import { BOOT } from './testing/fake-transport.js';
 import { buildTestApi } from './testing/test-api.js';
 
@@ -32,7 +32,7 @@ function parseBlocks(text: string): Block[] {
     .split('\n\n')
     .slice(0, -1) // The text after the last blank line is not complete yet.
     .map((block): Block => {
-      if (block === ': ping') return { kind: 'ping' };
+      if (block === 'event: ping\ndata: {}') return { kind: 'ping' };
       const match = /^event: (.+)\ndata: (.+)$/.exec(block);
       if (!match) throw new Error(`Not an SSE event: ${block}`);
       return { kind: 'event', event: String(match[1]), data: JSON.parse(String(match[2])) };
@@ -333,7 +333,7 @@ describe('the connection', () => {
   it('gets a ping every 30 seconds', async ({ t }) => {
     const browser = await t.connect();
     // No waiting before this report: each retry of until() would move the fake clock.
-    vi.advanceTimersByTime(HEARTBEAT_MS - 1);
+    vi.advanceTimersByTime(PING_INTERVAL_MS - 1);
     t.reportTap1(); // Arrives after anything sent before it.
     await until(() => {
       expect(browser.states()).toHaveLength(2);
