@@ -17,6 +17,8 @@ export function createQueryClient(): QueryClient {
         // Returning to the app always loads: meanwhile another phone may have changed something.
         refetchOnWindowFocus: 'always',
       },
+      // An edit fails at once instead of waiting for internet. It is not tried again either.
+      mutations: { networkMode: 'always' },
     },
   });
 }

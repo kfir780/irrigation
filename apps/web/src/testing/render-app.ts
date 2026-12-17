@@ -8,16 +8,24 @@ import type { QueryApi } from '../queries/query-api.ts';
 import { createQueryClient } from '../queries/query-client.ts';
 import type { FakeLiveSources } from './fake-live-source.ts';
 
+const unexpected = () => Promise.reject(new Error('Not expected in this test'));
+
 /** The whole app with a fake stream and a fake API. Uses the app's own query settings. */
 export function renderApp(
   sources: FakeLiveSources,
   commandApi: CommandApi,
-  queryApi: QueryApi,
+  queryApi: Partial<QueryApi>,
 ): void {
   const app = createElement(App, {
     connection: new LiveConnection(sources.open),
     sender: new CommandSender(commandApi),
-    queryApi,
+    queryApi: {
+      listTaps: () => Promise.resolve([]),
+      listSchedules: () => Promise.resolve([]),
+      renameTap: unexpected,
+      setScheduleEnabled: unexpected,
+      ...queryApi,
+    },
     queryClient: createQueryClient(),
   });
   render(app, { wrapper: StrictMode });

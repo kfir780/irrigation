@@ -1,7 +1,10 @@
 import { createContext, useContext } from 'react';
 import type { ApiClient } from '../api/api-client.ts';
 
-export type QueryApi = Pick<ApiClient, 'listTaps' | 'listSchedules'>;
+export type QueryApi = Pick<
+  ApiClient,
+  'listTaps' | 'listSchedules' | 'renameTap' | 'setScheduleEnabled'
+>;
 
 /** Gives the queries their API, so that tests can pass a fake one. */
 export const QueryApiContext = createContext<QueryApi | undefined>(undefined);

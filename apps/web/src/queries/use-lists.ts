@@ -4,6 +4,9 @@ import { useEffect } from 'react';
 import type { LiveState } from '../live/live-reducer.ts';
 import { useQueryApi } from './query-api.ts';
 
+export const TAPS_KEY = ['taps'] as const;
+export const SCHEDULES_KEY = ['schedules'] as const;
+
 /** How soon to ask again if a start has passed but the backend still reports it (clocks differ). */
 export const PASSED_REFETCH_MS = 10_000;
 
@@ -19,14 +22,14 @@ function untilNextRun(schedules: readonly ScheduleResponse[] | undefined): numbe
 
 export function useTaps(): UseQueryResult<Tap[]> {
   const api = useQueryApi();
-  return useQuery({ queryKey: ['taps'], queryFn: () => api.listTaps() });
+  return useQuery({ queryKey: TAPS_KEY, queryFn: () => api.listTaps() });
 }
 
 /** The schedules of all taps. */
 export function useSchedules(): UseQueryResult<ScheduleResponse[]> {
   const api = useQueryApi();
   return useQuery({
-    queryKey: ['schedules'],
+    queryKey: SCHEDULES_KEY,
     queryFn: () => api.listSchedules(),
     refetchInterval: ({ state }) => untilNextRun(state.data),
   });

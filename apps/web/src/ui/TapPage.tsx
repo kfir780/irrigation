@@ -9,6 +9,7 @@ import { HOME_HREF } from '../router.ts';
 import { strings } from '../text/strings.ts';
 import { useNow } from '../time/use-now.ts';
 import { PageShell } from './PageShell.tsx';
+import { RenameTap } from './RenameTap.tsx';
 import { ScheduleList } from './ScheduleList.tsx';
 import { StatusBanner } from './StatusBanner.tsx';
 
@@ -17,7 +18,12 @@ interface TapPageProps {
   readonly live: LiveState;
 }
 
-function TapSchedules({ tapId }: { readonly tapId: TapId }) {
+interface TapSchedulesProps {
+  readonly tapId: TapId;
+  readonly canEdit: boolean;
+}
+
+function TapSchedules({ tapId, canEdit }: TapSchedulesProps) {
   const now = useNow();
   const taps = useTaps();
   const schedules = useSchedules();
@@ -27,7 +33,11 @@ function TapSchedules({ tapId }: { readonly tapId: TapId }) {
   // After a failed reload we still have the last list, which is better than an error.
   if (schedules.data) {
     return (
-      <ScheduleList schedules={schedules.data.filter((one) => one.tapId === tapId)} now={now} />
+      <ScheduleList
+        schedules={schedules.data.filter((one) => one.tapId === tapId)}
+        now={now}
+        canEdit={canEdit}
+      />
     );
   }
   if (schedules.isError) {
@@ -47,7 +57,7 @@ function TapSchedules({ tapId }: { readonly tapId: TapId }) {
   return <Typography role="status">{strings.loading}</Typography>;
 }
 
-/** One tap: its schedules. */
+/** One tap: its name and its schedules. Both can be edited while the ESP32 is offline. */
 export function TapPage({ tapId, live }: TapPageProps) {
   const taps = useTaps();
   const name =
@@ -62,10 +72,11 @@ export function TapPage({ tapId, live }: TapPageProps) {
   return (
     <PageShell title={name ?? strings.tap} backHref={HOME_HREF}>
       <StatusBanner live={live} />
+      {name !== undefined && <RenameTap tapId={tapId} name={name} />}
       <Typography variant="h6" component="h2" gutterBottom>
         {strings.schedules}
       </Typography>
-      <TapSchedules tapId={tapId} />
+      <TapSchedules tapId={tapId} canEdit={live.system?.clockSynced !== false} />
     </PageShell>
   );
 }

@@ -3,18 +3,25 @@ import {
   errorResponseSchema,
   SCHEDULES_URL,
   scheduleListSchema,
+  scheduleResponseSchema,
   SYSTEM_URL,
   TAPS_URL,
   tapClosePath,
   tapListSchema,
   tapOpenPath,
+  tapPath,
+  tapSchedulePath,
+  tapSchema,
   type CommandId,
   type ErrorCode,
   type OpenTapBody,
+  type ScheduleId,
+  type SchedulePatch,
   type ScheduleResponse,
   type SystemBody,
   type Tap,
   type TapId,
+  type TapPatch,
 } from '@irrigation/contract';
 
 /** After this long we stop waiting, and the browser drops the request if it was not sent yet. */
@@ -71,6 +78,23 @@ export class ApiClient {
   /** The schedules of all taps. */
   async listSchedules(): Promise<ScheduleResponse[]> {
     return scheduleListSchema.parse(await this.request('GET', SCHEDULES_URL));
+  }
+
+  async renameTap(tapId: TapId, name: string): Promise<Tap> {
+    return tapSchema.parse(
+      await this.request('PATCH', tapPath(tapId), { name } satisfies TapPatch),
+    );
+  }
+
+  async setScheduleEnabled(
+    tapId: TapId,
+    scheduleId: ScheduleId,
+    enabled: boolean,
+  ): Promise<ScheduleResponse> {
+    const path = tapSchedulePath(tapId, scheduleId);
+    return scheduleResponseSchema.parse(
+      await this.request('PATCH', path, { enabled } satisfies SchedulePatch),
+    );
   }
 
   openTap(tapId: TapId, durationSec: number): Promise<CommandId> {
