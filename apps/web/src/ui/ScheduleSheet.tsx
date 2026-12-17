@@ -12,7 +12,6 @@ import {
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
@@ -24,6 +23,7 @@ import { toSeconds } from '../time/duration.ts';
 import { BottomSheet } from './BottomSheet.tsx';
 import { DurationField } from './DurationField.tsx';
 import { SaveErrorAlert } from './SaveErrorAlert.tsx';
+import { TimeField } from './TimeField.tsx';
 
 const DEFAULT_MINUTES = '10';
 const DEFAULT_START_TIME = '06:00';
@@ -105,16 +105,7 @@ function ScheduleForm({ tapId, schedule, schedules, titleId, onClose }: Schedule
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
-      <TextField
-        type="time"
-        label={strings.startTime}
-        value={startTime}
-        onChange={(event) => {
-          setStartTime(event.target.value);
-        }}
-        error={startTime === ''}
-        slotProps={{ inputLabel: { shrink: true } }}
-      />
+      <TimeField time={startTime} onChange={setStartTime} />
       <Typography>{strings.howLong}</Typography>
       <DurationField
         minutes={minutes}

@@ -76,7 +76,8 @@ afterEach(() => {
 const items = () => screen.queryAllByRole('listitem');
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 const dialog = () => screen.queryByRole('dialog');
-const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+const select = (name: string) => screen.getByRole<HTMLSelectElement>('combobox', { name });
+const chosenTime = () => `${select(strings.hour).value}:${select(strings.minute).value}`;
 
 function click(name: string): void {
   fireEvent.click(button(name));
@@ -95,7 +96,9 @@ function chosenDays(): string[] {
   return days.getAllByRole('button', { pressed: true }).map(({ textContent }) => textContent);
 }
 function setTime(value: string): void {
-  fireEvent.change(field(strings.startTime), { target: { value } });
+  const [hour, minute] = value.split(':');
+  fireEvent.change(select(strings.hour), { target: { value: hour } });
+  fireEvent.change(select(strings.minute), { target: { value: minute } });
 }
 function setMinutes(value: string): void {
   const input = screen.getByRole('textbox', { name: strings.minutes });
@@ -133,14 +136,19 @@ describe('adding a schedule', () => {
     expect(chosenDays()).toHaveLength(7);
   });
 
-  it('cannot be saved without a day, a time or a valid duration', () => {
+  it('asks for the time in 24 hours', () => {
+    const choices = (name: string) => [...select(name).options].map(({ value }) => value);
+    expect(choices(strings.hour)).toHaveLength(24);
+    expect(choices(strings.hour).at(-1)).toBe('23');
+    expect(choices(strings.minute)).toHaveLength(60);
+    expect(choices(strings.minute).at(-1)).toBe('59');
+  });
+
+  it('cannot be saved without a day or a valid duration', () => {
     const saveIsDisabled = () => button(strings.save).disabled;
     expect(saveIsDisabled()).toBe(true); // No day yet.
     clickDay('ב׳');
     expect(saveIsDisabled()).toBe(false);
-    setTime('');
-    expect(saveIsDisabled()).toBe(true);
-    setTime('07:30');
     for (const minutes of ['', '0', '1.5', '181', 'x']) {
       setMinutes(minutes);
       expect(saveIsDisabled()).toBe(true);
@@ -162,7 +170,7 @@ describe('adding a schedule', () => {
 
   it('does not compare with the schedules of another tap', () => {
     clickDay('ב׳');
-    expect(field(strings.startTime).value).toBe('06:00');
+    expect(chosenTime()).toBe('06:00');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -204,7 +212,7 @@ describe('editing a schedule', () => {
   it('starts with its values and keeps it disabled', async () => {
     clickOnCard(1, strings.edit);
     expect(chosenDays()).toEqual(['ו׳']);
-    expect(field(strings.startTime).value).toBe('20:00');
+    expect(chosenTime()).toBe('20:00');
     expect(screen.queryByRole('alert')).toBeNull(); // It does not overlap itself.
     setTime('20:10');
     click(strings.save);

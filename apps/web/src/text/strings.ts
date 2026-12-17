@@ -100,7 +100,9 @@ export const strings = {
   chooseAllDays: 'לבחור הכול',
   /** `day` is a short day name. */
   dayName: (day: string): string => `יום ${day}`,
-  startTime: 'שעת התחלה',
+  startTime: 'באיזו שעה להתחיל?',
+  hour: 'שעה',
+  minute: 'דקה',
   /** The time and duration of another schedule, and its days. */
   overlaps: (start: string, days: string): string => `חופף לתזמון קיים: ${start} (${days})`,
   delete: 'למחוק',
