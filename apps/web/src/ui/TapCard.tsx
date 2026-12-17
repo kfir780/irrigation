@@ -97,14 +97,14 @@ export function TapCard(props: TapCardProps) {
             id={nameId}
             variant="h6"
             component="h2"
-            sx={{ overflowWrap: 'anywhere', minWidth: 0, opacity }}
+            sx={{ fontSize: '1.4rem', overflowWrap: 'anywhere', minWidth: 0, opacity }}
           >
             {/* A name can be in Hebrew or English; bdi keeps it from mixing up the text around it. */}
             <bdi>{tap.name}</bdi>
           </Typography>
           {/* Not faded: a tap can also be renamed while the ESP32 is offline. The margins keep the
               large touch area from making the row higher and the gap wider. */}
-          <Box sx={{ flexShrink: 0, marginBlock: -1.5, marginInlineStart: -1 }}>
+          <Box sx={{ flexShrink: 0, marginBlock: -1.5, marginInlineStart: -0.5 }}>
             <RenameTap tapId={tap.tapId} name={tap.name} nameId={nameId} />
           </Box>
         </Stack>

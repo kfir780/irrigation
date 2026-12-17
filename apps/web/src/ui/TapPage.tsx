@@ -70,7 +70,14 @@ export function TapPage({ tapId, live }: TapPageProps) {
   }, [tapId]);
 
   return (
-    <PageShell title={name ?? strings.tap} backHref={HOME_HREF}>
+    <PageShell
+      title={name ?? strings.tap}
+      side={
+        <Button color="inherit" variant="outlined" href={HOME_HREF}>
+          {strings.back}
+        </Button>
+      }
+    >
       <StatusBanner live={live} />
       <Typography variant="h6" component="h2" gutterBottom>
         {strings.schedules}
