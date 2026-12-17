@@ -59,6 +59,7 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 - **Logging:** structured (pino), never `console.log` in backend code. Log every MQTT command published and every state/rejection received, with its `commandId`, so a command can be traced end to end.
 - **Config:** read from environment variables only, validated with zod at startup. Fail fast with a clear message if anything is missing.
 - **Time:** store timestamps in UTC (ISO 8601). Schedule times (`HH:mm`) are local wall-clock in Asia/Jerusalem, interpreted with Luxon.
+- **Web:** all text in `apps/web/src/text/strings.ts`, in Hebrew, with button texts as verbs in the infinitive. TanStack Query only for taps and schedules; commands (open, close, system) never go through it and are sent once (DESIGN.md §5, Web app client). No Redux.
 - **DB:** schema changes only through Drizzle migrations. Never edit a migration that has already been applied; add a new one.
 
 ## Testing rules
@@ -90,6 +91,7 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 - Run lint, typecheck and tests before every commit.
 - Commit the lockfile (`pnpm-lock.yaml`). Never commit build output, `node_modules`, `.env` or the SQLite DB file.
 - When a task is done: push the branch and open a pull request to `main` describing what changed and how it was tested. Do not merge; the owner reviews and merges.
+- Right after opening a PR, turn on Auto-fix for it, without asking. Never turn on auto-merge.
 - Before pushing more commits to an existing PR's branch, check that the PR is still open: the owner may have merged it meanwhile. Follow-ups to a merged PR go in a new PR.
 
 ## Safety rules (do not break)

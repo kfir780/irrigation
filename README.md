@@ -30,6 +30,9 @@ cp .env.example .env      # then fill in values
 pnpm dev                  # backend + web in watch mode
 ```
 
+The web app is then at <http://localhost:5173>, on this computer only. To see taps in it, also run
+the broker and the simulator (next section).
+
 ## Run the broker, backend and simulator together
 
 The simulator is a fake ESP32, so no hardware is needed. You need Docker (on Windows, Docker
@@ -41,6 +44,8 @@ pnpm dev:broker                             # Mosquitto, on this computer only
 pnpm --filter @irrigation/backend dev       # or `pnpm dev`, to run the web app too
 pnpm --filter @irrigation/simulator dev
 ```
+
+A new database starts with the system off, so turn it on in the web app before opening a tap.
 
 The backend logs `MQTT connected`, then `device status received` with `"online":true`. Stop the
 simulator (Ctrl+C) and it logs `"online":false`. Both reconnect by themselves if the broker
