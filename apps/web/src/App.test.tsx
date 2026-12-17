@@ -1,12 +1,10 @@
 import { SSE_EVENTS, type SseState, type SseTapState } from '@irrigation/contract';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api/api-client.ts';
-import { App } from './App.tsx';
-import { CommandSender, CONFIRM_TIMEOUT_MS, type CommandApi } from './commands/command-sender.ts';
-import { LiveConnection } from './live/live-connection.ts';
+import { CONFIRM_TIMEOUT_MS, type CommandApi } from './commands/command-sender.ts';
 import { FakeLiveSources } from './testing/fake-live-source.ts';
+import { renderApp } from './testing/render-app.ts';
 import { systemState } from './testing/states.ts';
 import { strings } from './text/strings.ts';
 
@@ -25,12 +23,10 @@ beforeEach(() => {
   openTap.mockReset().mockResolvedValue(commandId);
   closeTap.mockReset().mockResolvedValue(commandId);
   setActive.mockReset().mockResolvedValue(commandId);
-  render(
-    <App
-      connection={new LiveConnection(sources.open)}
-      sender={new CommandSender({ openTap, closeTap, setActive })}
-    />,
-    { wrapper: StrictMode },
+  renderApp(
+    sources,
+    { openTap, closeTap, setActive },
+    { listTaps: () => Promise.resolve([]), listSchedules: () => Promise.resolve([]) },
   );
 });
 afterEach(() => {
@@ -51,11 +47,14 @@ function receive(changes: Partial<SseState> = {}): void {
   });
 }
 
-/** The text of each card, without its button. */
+/** The text of each card, without its button and link. */
 const cardTexts = () =>
   screen.queryAllByRole('listitem').map((card) => {
-    const buttons = within(card).queryAllByRole('button');
-    return buttons.reduce((text, button) => text.replace(button.textContent, ''), card.textContent);
+    const controls = [
+      ...within(card).queryAllByRole('button'),
+      ...within(card).queryAllByRole('link'),
+    ];
+    return controls.reduce((text, one) => text.replace(one.textContent, ''), card.textContent);
   });
 
 it('shows the title on the page and in the browser tab', () => {

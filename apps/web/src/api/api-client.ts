@@ -1,13 +1,19 @@
 import {
   commandAcceptedSchema,
   errorResponseSchema,
+  SCHEDULES_URL,
+  scheduleListSchema,
   SYSTEM_URL,
+  TAPS_URL,
   tapClosePath,
+  tapListSchema,
   tapOpenPath,
   type CommandId,
   type ErrorCode,
   type OpenTapBody,
+  type ScheduleResponse,
   type SystemBody,
+  type Tap,
   type TapId,
 } from '@irrigation/contract';
 
@@ -25,7 +31,8 @@ export class ApiError extends Error {
   }
 }
 
-/** The backend's REST API (DESIGN.md §5). Never retries: a late command could water at a wrong time. */
+/** The backend's REST API (DESIGN.md §5). Never retries: a command
+ * that is sent again later could water at a wrong time. */
 export class ApiClient {
   constructor(private readonly fetchFn: typeof fetch) {}
 
@@ -55,6 +62,15 @@ export class ApiClient {
 
   private async command(method: string, path: string, body?: unknown): Promise<CommandId> {
     return commandAcceptedSchema.parse(await this.request(method, path, body)).commandId;
+  }
+
+  async listTaps(): Promise<Tap[]> {
+    return tapListSchema.parse(await this.request('GET', TAPS_URL));
+  }
+
+  /** The schedules of all taps. */
+  async listSchedules(): Promise<ScheduleResponse[]> {
+    return scheduleListSchema.parse(await this.request('GET', SCHEDULES_URL));
   }
 
   openTap(tapId: TapId, durationSec: number): Promise<CommandId> {

@@ -1,23 +1,32 @@
 import AppBar from '@mui/material/AppBar';
+import Button from '@mui/material/Button';
 import Container from '@mui/material/Container';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import type { ReactNode } from 'react';
+import { strings } from '../text/strings.ts';
 
 interface PageShellProps {
   readonly title: string;
+  /** Where the back button leads. Without it there is no back button. */
+  readonly backHref?: string;
   readonly children?: ReactNode;
 }
 
 /** The frame of every screen: a title bar that stays visible, and one column below it. */
-export function PageShell({ title, children }: PageShellProps) {
+export function PageShell({ title, backHref, children }: PageShellProps) {
   return (
     <>
       <AppBar position="sticky">
-        <Toolbar>
-          <Typography variant="h6" component="h1">
-            {title}
+        <Toolbar sx={{ gap: 1 }}>
+          <Typography variant="h6" component="h1" noWrap sx={{ flexGrow: 1 }}>
+            <bdi>{title}</bdi>
           </Typography>
+          {backHref !== undefined && (
+            <Button color="inherit" variant="outlined" href={backHref}>
+              {strings.back}
+            </Button>
+          )}
         </Toolbar>
       </AppBar>
       <Container component="main" maxWidth="sm" sx={{ paddingBlock: 2 }}>

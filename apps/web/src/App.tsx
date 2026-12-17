@@ -1,21 +1,46 @@
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { CommandSender } from './commands/command-sender.ts';
 import type { LiveConnection } from './live/live-connection.ts';
 import { useGarden } from './live/use-garden.ts';
+import { QueryApiContext, type QueryApi } from './queries/query-api.ts';
+import { useRefreshLists } from './queries/use-lists.ts';
+import { useRoute } from './router.ts';
 import { strings } from './text/strings.ts';
 import { AppTheme } from './ui/AppTheme.tsx';
 import { HomeScreen } from './ui/HomeScreen.tsx';
+import { TapPage } from './ui/TapPage.tsx';
 
-interface AppProps {
+interface ScreensProps {
   readonly connection: LiveConnection;
   readonly sender: CommandSender;
 }
 
-export function App({ connection, sender }: AppProps) {
+export interface AppProps extends ScreensProps {
+  readonly queryApi: QueryApi;
+  readonly queryClient: QueryClient;
+}
+
+/** The live state stays here, so that changing the screen does not reconnect. */
+function Screens({ connection, sender }: ScreensProps) {
   const [live, actions] = useGarden(connection, sender);
+  const route = useRoute();
+  useRefreshLists(live);
+  return route.screen === 'tap' ? (
+    <TapPage tapId={route.tapId} live={live} />
+  ) : (
+    <HomeScreen live={live} actions={actions} />
+  );
+}
+
+export function App({ queryApi, queryClient, ...screens }: AppProps) {
   return (
     <AppTheme>
       <title>{strings.appTitle}</title>
-      <HomeScreen live={live} actions={actions} />
+      <QueryClientProvider client={queryClient}>
+        <QueryApiContext value={queryApi}>
+          <Screens {...screens} />
+        </QueryApiContext>
+      </QueryClientProvider>
     </AppTheme>
   );
 }
