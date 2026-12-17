@@ -25,6 +25,6 @@ export const strings = {
   deviceOffline: 'אין קשר עם בקר ההשקיה',
   checkingTaps: 'בודק את מצב הברזים…',
   systemInactive: 'מערכת ההשקיה כבויה',
-  clockNotSynced: 'ממתין לשעה מדויקת, התזמונים מושהים',
+  clockNotSynced: 'ה-Pi עדיין לא מחובר לשעון, התזמונים מושהים',
   mayBeOutdated: 'ייתכן שהמצב המוצג אינו מעודכן',
 } as const;
