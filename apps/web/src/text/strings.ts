@@ -44,7 +44,7 @@ export const strings = {
 
   /** Followed by the reason. */
   failed: (action: 'open' | 'close'): string =>
-    action === 'open' ? 'הברז לא נפתח:' : 'הברז לא נסגר:',
+    action === 'open' ? 'שגיאה בעת הפעלת הברז:' : 'שגיאה בעת סגירת הברז:',
   /** The same when we cannot know: the command may still have worked. Followed by the reason. */
   mayHaveFailed: (action: 'open' | 'close'): string =>
     action === 'open' ? 'ייתכן שהברז לא נפתח:' : 'ייתכן שהברז לא נסגר:',
