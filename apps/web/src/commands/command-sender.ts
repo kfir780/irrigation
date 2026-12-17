@@ -1,12 +1,12 @@
 import type { CommandId } from '@irrigation/contract';
 import { ApiError, type ApiClient } from '../api/api-client.ts';
 import type { LiveAction } from '../live/live-reducer.ts';
-import type { CommandFailure, TapRequest } from './tap-command.ts';
+import type { CommandFailure, CommandRequest } from './command.ts';
 
 /** How long the ESP32 has to report the change after the backend accepted the command. */
 export const CONFIRM_TIMEOUT_MS = 15_000;
 
-export type CommandApi = Pick<ApiClient, 'openTap' | 'closeTap'>;
+export type CommandApi = Pick<ApiClient, 'openTap' | 'closeTap' | 'setActive'>;
 
 /** Sends a command once and reports what happens to it. The result itself arrives through SSE. */
 export class CommandSender {
@@ -14,10 +14,16 @@ export class CommandSender {
 
   constructor(private readonly api: CommandApi) {}
 
-  private post(request: TapRequest): Promise<CommandId> {
-    return request.action === 'open'
-      ? this.api.openTap(request.tapId, request.durationSec)
-      : this.api.closeTap(request.tapId);
+  private request(request: CommandRequest): Promise<CommandId> {
+    switch (request.action) {
+      case 'open':
+        return this.api.openTap(request.target, request.durationSec);
+      case 'close':
+        return this.api.closeTap(request.target);
+      case 'activate':
+      case 'deactivate':
+        return this.api.setActive(request.action === 'activate');
+    }
   }
 
   private describe(error: unknown): CommandFailure {
@@ -26,17 +32,17 @@ export class CommandSender {
     return { kind: 'no-answer' };
   }
 
-  async send(request: TapRequest, dispatch: (action: LiveAction) => void): Promise<void> {
-    const { tapId, action } = request;
+  async send(request: CommandRequest, dispatch: (action: LiveAction) => void): Promise<void> {
+    const { target, action } = request;
     const attempt = ++this.attempts;
     const fail = (failure: CommandFailure): void => {
-      dispatch({ type: 'command-failed', tapId, attempt, failure });
+      dispatch({ type: 'command-failed', target, attempt, failure });
     };
 
-    dispatch({ type: 'command-sent', tapId, action, attempt });
+    dispatch({ type: 'command-sent', target, action, attempt });
     try {
-      const commandId = await this.post(request);
-      dispatch({ type: 'command-accepted', tapId, attempt, commandId });
+      const commandId = await this.request(request);
+      dispatch({ type: 'command-accepted', target, attempt, commandId });
       setTimeout(() => {
         fail({ kind: 'not-confirmed' });
       }, CONFIRM_TIMEOUT_MS);

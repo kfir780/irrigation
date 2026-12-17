@@ -1,9 +1,17 @@
 import type { CommandId, ErrorCode, RejectionReason, TapId } from '@irrigation/contract';
 
-/** What the user asked a tap to do. */
-export type TapRequest =
-  | { readonly tapId: TapId; readonly action: 'open'; readonly durationSec: number }
-  | { readonly tapId: TapId; readonly action: 'close' };
+/** The whole system (on or off), next to the single taps. */
+export const SYSTEM = 'system';
+
+export type CommandTarget = TapId | typeof SYSTEM;
+
+/** What the user asked for. */
+export type CommandRequest =
+  | { readonly target: TapId; readonly action: 'open'; readonly durationSec: number }
+  | { readonly target: TapId; readonly action: 'close' }
+  | { readonly target: typeof SYSTEM; readonly action: 'activate' | 'deactivate' };
+
+export type CommandAction = CommandRequest['action'];
 
 /** Why a command did not work. */
 export type CommandFailure =
@@ -16,9 +24,9 @@ export type CommandFailure =
   /** The command was sent, but the ESP32 did not report the change in time. */
   | { readonly kind: 'not-confirmed' };
 
-/** The latest command for one tap, until the tap does what was asked or the user hides a failure. */
-export interface TapCommand {
-  readonly action: TapRequest['action'];
+/** The latest command for one target, until it does what was asked or the user hides a failure. */
+export interface Command {
+  readonly action: CommandAction;
   /** Tells an old command's late answer apart from the current command. */
   readonly attempt: number;
   /** Undefined until the backend accepts the command. */

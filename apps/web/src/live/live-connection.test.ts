@@ -93,7 +93,9 @@ describe('a silent stream', () => {
   });
 
   it.each(Object.values(SSE_EVENTS))('is not silent if it sends a %s event', (event) => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined); // Any data counts.
+    // '{}' is not a valid state or rejection, so the app logs an error. It still shows that the
+    // connection is alive.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.advanceTimersByTime(SILENCE_MS - 1);
     sources.latest.receive(event, '{}');
     vi.advanceTimersByTime(SILENCE_MS - 1);

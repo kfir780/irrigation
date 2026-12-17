@@ -1,4 +1,5 @@
 import type { ErrorCode, RejectionReason } from '@irrigation/contract';
+import type { CommandAction } from '../commands/command.ts';
 
 const deviceOffline = 'אין קשר עם בקר ההשקיה';
 const systemInactive = 'מערכת ההשקיה כבויה';
@@ -26,6 +27,22 @@ const rejections: Record<RejectionReason, string> = {
   UNKNOWN_TAP: 'הבקר אינו מכיר את הברז הזה',
 };
 
+/** A command was refused. Followed by the reason. */
+const failed: Record<CommandAction, string> = {
+  open: 'שגיאה בעת הפעלת הברז:',
+  close: 'שגיאה בעת סגירת הברז:',
+  activate: 'שגיאה בעת הפעלת המערכת:',
+  deactivate: 'שגיאה בעת כיבוי המערכת:',
+};
+
+/** The same when we cannot know: the command may still have worked. Followed by the reason. */
+const mayHaveFailed: Record<CommandAction, string> = {
+  open: 'ייתכן שהברז לא נפתח:',
+  close: 'ייתכן שהברז לא נסגר:',
+  activate: 'ייתכן שהמערכת לא הופעלה:',
+  deactivate: 'ייתכן שהמערכת לא כובתה:',
+};
+
 /** All text the user sees, in Hebrew. Button texts are verbs. */
 export const strings = {
   appTitle: 'השקיית הגינה',
@@ -42,12 +59,17 @@ export const strings = {
   minutesRange: (max: number): string => `מספר שלם, מ-1 עד ${String(max)}`,
   cannotWaterNow: 'אי אפשר להשקות כרגע',
 
-  /** Followed by the reason. */
-  failed: (action: 'open' | 'close'): string =>
-    action === 'open' ? 'שגיאה בעת הפעלת הברז:' : 'שגיאה בעת סגירת הברז:',
-  /** The same when we cannot know: the command may still have worked. Followed by the reason. */
-  mayHaveFailed: (action: 'open' | 'close'): string =>
-    action === 'open' ? 'ייתכן שהברז לא נפתח:' : 'ייתכן שהברז לא נסגר:',
+  system: 'מערכת ההשקיה',
+  systemOn: 'פעילה',
+  systemOff: 'כבויה',
+  systemActivating: 'מפעיל…',
+  systemDeactivating: 'מכבה…',
+  deactivate: 'לכבות',
+  deactivateTitle: 'לכבות את מערכת ההשקיה?',
+  deactivateWarning: 'כל הברזים ייסגרו עכשיו, והתזמונים לא יפעלו עד שהמערכת תופעל שוב.',
+
+  failed,
+  mayHaveFailed,
   errors,
   rejections,
   noAnswer: 'לא התקבלה תשובה מהשרת',
