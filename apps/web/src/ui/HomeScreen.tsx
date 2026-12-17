@@ -1,3 +1,4 @@
+import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import { SYSTEM } from '../commands/command.ts';
 import type { LiveState } from '../live/live-reducer.ts';
@@ -6,9 +7,10 @@ import { useSchedules } from '../queries/use-lists.ts';
 import { findNextRun } from '../schedules/next-run.ts';
 import { strings } from '../text/strings.ts';
 import { useNow } from '../time/use-now.ts';
+import { FailureAlert } from './FailureAlert.tsx';
 import { PageShell } from './PageShell.tsx';
 import { StatusBanner } from './StatusBanner.tsx';
-import { SystemCard } from './SystemCard.tsx';
+import { SystemSwitch } from './SystemSwitch.tsx';
 import { TapCard } from './TapCard.tsx';
 
 interface HomeScreenProps {
@@ -16,23 +18,38 @@ interface HomeScreenProps {
   readonly actions: GardenActions;
 }
 
-/** What is wrong, if anything, the switch of the whole system, and all taps. */
+/** The switch of the whole system in the header, what is wrong, if anything, and all taps. */
 export function HomeScreen({ live, actions }: HomeScreenProps) {
   const now = useNow();
   const schedules = useSchedules().data ?? [];
   const { system } = live;
   const taps = system?.taps ?? [];
+  const systemCommand = live.commands.get(SYSTEM);
   const current = live.connection === 'live' && system?.online === true;
   return (
-    <PageShell title={strings.appTitle}>
+    <PageShell
+      title={strings.appTitle}
+      side={
+        system && (
+          <SystemSwitch
+            active={system.active}
+            current={current}
+            command={systemCommand}
+            actions={actions}
+          />
+        )
+      }
+    >
       <StatusBanner live={live} />
-      {system && (
-        <SystemCard
-          active={system.active}
-          current={current}
-          command={live.commands.get(SYSTEM)}
-          actions={actions}
-        />
+      {systemCommand?.failure && (
+        <Box sx={{ marginBlockEnd: 2 }}>
+          <FailureAlert
+            command={systemCommand}
+            onHide={() => {
+              actions.hideFailure(SYSTEM);
+            }}
+          />
+        </Box>
       )}
       {taps.length > 0 && (
         <Stack component="ul" spacing={2} sx={{ listStyle: 'none', margin: 0, padding: 0 }}>

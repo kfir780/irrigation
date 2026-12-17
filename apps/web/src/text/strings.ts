@@ -59,7 +59,7 @@ function formatMinutes(minutes: number): string {
 
 /** All text the user sees, in Hebrew. Button texts are verbs. */
 export const strings = {
-  appTitle: 'השקיית הגינה',
+  appTitle: 'השקייה משפחת פליישר',
 
   water: 'להשקות',
   stop: 'לעצור',
