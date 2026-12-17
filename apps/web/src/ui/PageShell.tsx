@@ -18,12 +18,20 @@ export function PageShell({ title, backHref, children }: PageShellProps) {
   return (
     <>
       <AppBar position="sticky">
-        <Toolbar sx={{ gap: 1 }}>
-          <Typography variant="h6" component="h1" noWrap sx={{ flexGrow: 1 }}>
+        {/* Equal sides keep the title in the middle of the page, with or without a button. */}
+        <Toolbar
+          sx={{ display: 'grid', gridTemplateColumns: '1fr minmax(0, auto) 1fr', columnGap: 1 }}
+        >
+          <Typography variant="h6" component="h1" noWrap sx={{ gridColumn: 2 }}>
             <bdi>{title}</bdi>
           </Typography>
           {backHref !== undefined && (
-            <Button color="inherit" variant="outlined" href={backHref}>
+            <Button
+              color="inherit"
+              variant="outlined"
+              href={backHref}
+              sx={{ gridColumn: 3, justifySelf: 'end' }}
+            >
               {strings.back}
             </Button>
           )}
