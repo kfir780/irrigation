@@ -36,17 +36,21 @@ export function useSchedules(): UseQueryResult<ScheduleResponse[]> {
 }
 
 /**
- * Loads the lists again when SSE reconnects, and when it reports something that changes them: a
- * run that starts or ends, a new name, or a clock that got synced.
+ * Loads both lists again when SSE reconnects, since changes may have been missed. Schedules also
+ * when SSE reports something that changes a next run: a run that starts or ends, or a clock that
+ * got synced. A new name needs no load, since the app shows the names that SSE reports.
  */
 export function useRefreshLists({ connection, system }: LiveState): void {
   const queryClient = useQueryClient();
   const live = connection === 'live';
   const reported = JSON.stringify([
     system?.clockSynced,
-    system?.taps.map(({ tapId, name, open }) => [tapId, name, open]),
+    system?.taps.map(({ tapId, open }) => [tapId, open]),
   ]);
   useEffect(() => {
-    if (live) void queryClient.invalidateQueries();
+    if (live) void queryClient.invalidateQueries({ queryKey: TAPS_KEY });
+  }, [live, queryClient]);
+  useEffect(() => {
+    if (live) void queryClient.invalidateQueries({ queryKey: SCHEDULES_KEY });
   }, [live, reported, queryClient]);
 }

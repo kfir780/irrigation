@@ -11,6 +11,8 @@ import { strings } from './text/strings.ts';
 
 const NOW = new Date('2026-12-17T16:30:00Z');
 
+const listTaps = vi.fn<QueryApi['listTaps']>();
+const listSchedules = vi.fn<QueryApi['listSchedules']>();
 const renameTap = vi.fn<QueryApi['renameTap']>();
 const setScheduleEnabled = vi.fn<QueryApi['setScheduleEnabled']>();
 const noCommand = () => Promise.reject(new Error('No commands in these tests'));
@@ -31,6 +33,8 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: NOW });
   taps = [{ id: 1, name: 'דשא' }];
   schedules = [schedule({ id: 1 }), schedule({ id: 2, startTime: '20:00' })];
+  listTaps.mockReset().mockImplementation(() => Promise.resolve(taps));
+  listSchedules.mockReset().mockImplementation(() => Promise.resolve(schedules));
   renameTap.mockReset();
   setScheduleEnabled.mockReset();
   sources = new FakeLiveSources();
@@ -38,15 +42,12 @@ beforeEach(async () => {
   renderApp(
     sources,
     { openTap: noCommand, closeTap: noCommand, setActive: noCommand },
-    {
-      listTaps: () => Promise.resolve(taps),
-      listSchedules: () => Promise.resolve(schedules),
-      renameTap,
-      setScheduleEnabled,
-    },
+    { listTaps, listSchedules, renameTap, setScheduleEnabled },
   );
   await settle();
   await receive();
+  listTaps.mockClear();
+  listSchedules.mockClear();
 });
 afterEach(() => {
   window.location.hash = '';
@@ -79,8 +80,15 @@ describe('renaming a tap', () => {
     await settle(1_000);
     expect(renameTap).toHaveBeenCalledExactlyOnceWith(1, 'דשא אחורי');
     expect(dialog()).toBeNull();
-    await receive({ taps: [{ tapId: 1, name: 'דשא אחורי', open: false }] });
+    await receive({
+      taps: systemState().taps.map((tap) =>
+        tap.tapId === 1 ? { ...tap, name: 'דשא אחורי' } : tap,
+      ),
+    });
     expect(title()).toBe('דשא אחורי');
+    // The answer and SSE have the new name, so there is nothing to load.
+    expect(listTaps).not.toHaveBeenCalled();
+    expect(listSchedules).not.toHaveBeenCalled();
   });
 
   it.each(['', '   ', 'א'.repeat(51)])('does not save %j', (name) => {
@@ -147,6 +155,7 @@ describe('switching a schedule on or off', () => {
     expect([toggle().checked, toggle().disabled]).toEqual([false, false]);
     expect(card(0).textContent).toContain(strings.scheduleDisabled);
     expect(toggle(1).checked).toBe(true);
+    expect(listSchedules).not.toHaveBeenCalled(); // The answer has the next run too.
   });
 
   it('switches one on', async () => {
@@ -162,6 +171,26 @@ describe('switching a schedule on or off', () => {
     expect(setScheduleEnabled).toHaveBeenCalledExactlyOnceWith(1, 1, true);
     expect(toggle().checked).toBe(true);
     expect(card(0).textContent).toContain(strings.nextTime('יום ראשון 06:00'));
+  });
+
+  it('is not undone by a load that started before it was saved', async () => {
+    let oldAnswer: (list: ScheduleResponse[]) => void = () => undefined;
+    listSchedules.mockReturnValueOnce(
+      new Promise((resolve) => {
+        oldAnswer = resolve;
+      }),
+    );
+    const before = schedules;
+    await receive({ taps: [{ tapId: 1, name: 'דשא', open: true }] }); // Starts the load.
+    setScheduleEnabled.mockImplementation(() => {
+      schedules = [OFF];
+      return Promise.resolve(OFF);
+    });
+    fireEvent.click(toggle());
+    await settle();
+    oldAnswer(before);
+    await settle();
+    expect(toggle().checked).toBe(false);
   });
 
   it('says why it was refused, until the user hides it', async () => {
