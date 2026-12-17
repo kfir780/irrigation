@@ -5,6 +5,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
+import { green } from '@mui/material/colors';
 import { styled } from '@mui/material/styles';
 import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
@@ -22,15 +23,16 @@ interface SystemSwitchProps {
   readonly actions: GardenActions;
 }
 
-/** White when on: the theme's own color cannot be seen on the header, which has the same one. */
+/** Bright green when on, red when off, with a white outline: the header is dark green. */
 const HeaderSwitch = styled(Switch)(({ theme }) => ({
   '& .MuiSwitch-switchBase': {
-    color: theme.palette.grey[400],
-    '&.Mui-checked, &.Mui-checked.Mui-disabled': { color: theme.palette.common.white },
-    '&.Mui-checked + .MuiSwitch-track': {
-      backgroundColor: theme.palette.common.white,
-      opacity: 0.5,
+    '&, &.Mui-checked, &.Mui-disabled': { color: theme.palette.common.white },
+    '& + .MuiSwitch-track, &.Mui-disabled + .MuiSwitch-track': {
+      backgroundColor: theme.palette.error.main,
+      outline: `1px solid ${theme.palette.common.white}`,
+      opacity: 1,
     },
+    '&.Mui-checked + .MuiSwitch-track': { backgroundColor: green.A400, opacity: 1 },
   },
 }));
 
