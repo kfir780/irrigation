@@ -3,6 +3,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PASSED_REFETCH_MS } from './queries/use-lists.ts';
 import type { QueryApi } from './queries/query-api.ts';
+import { FRESH_MS } from './queries/query-client.ts';
 import { FakeLiveSources } from './testing/fake-live-source.ts';
 import { renderApp, settle } from './testing/render-app.ts';
 import { schedule } from './testing/schedules.ts';
@@ -195,6 +196,24 @@ describe('the schedules are loaded again', () => {
     await settle();
     expect(loads()).toBe(1);
   });
+});
+
+it('loads the lists again on a screen change only if they are not fresh', async () => {
+  const toTap = () => follow(within(card('דשא')).getByRole('link', { name: strings.toSchedules }));
+  const toHome = () => follow(screen.getByRole('link', { name: strings.back }));
+  await open();
+  await receive();
+  await toTap();
+  loads();
+  listTaps.mockClear();
+  await toHome();
+  await toTap();
+  expect(loads()).toBe(0);
+  expect(listTaps).not.toHaveBeenCalled();
+  // Another phone may have changed the schedules, which SSE does not report.
+  await settle(FRESH_MS);
+  await toHome();
+  expect(loads()).toBe(1);
 });
 
 it('loads the schedules again when a run starts, also if the tap does not open', async () => {
