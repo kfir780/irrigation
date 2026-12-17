@@ -36,6 +36,16 @@ it('passes on each state', () => {
   expect(actions).toEqual([STATE]);
 });
 
+it('passes on each rejected command', () => {
+  const rejection = {
+    commandId: crypto.randomUUID(),
+    tapId: 2,
+    reason: 'SYSTEM_INACTIVE',
+  } as const;
+  sources.latest.receive(SSE_EVENTS.commandRejected, JSON.stringify(rejection));
+  expect(actions).toEqual([{ type: 'command-rejected', rejection }]);
+});
+
 it.each(['not JSON', '{"online":true}', 'null'])('logs and ignores the bad state %j', (data) => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   sources.latest.receive(SSE_EVENTS.state, data);
@@ -83,8 +93,9 @@ describe('a silent stream', () => {
   });
 
   it.each(Object.values(SSE_EVENTS))('is not silent if it sends a %s event', (event) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined); // Any data counts.
     vi.advanceTimersByTime(SILENCE_MS - 1);
-    sources.latest.receive(event, JSON.stringify(systemState()));
+    sources.latest.receive(event, '{}');
     vi.advanceTimersByTime(SILENCE_MS - 1);
     expect(actions).not.toContainEqual(LOST);
     vi.advanceTimersByTime(1);
