@@ -297,7 +297,7 @@ irrigation/
 ├─ apps/backend       API, scheduler, MQTT, SSE
 ├─ apps/web           React app
 ├─ apps/simulator     fake ESP32 speaking the MQTT contract
-├─ packages/contract  zod schemas + types for MQTT payloads and API bodies, shared constants (max durations)
+├─ packages/contract  zod schemas + types for MQTT payloads and API bodies, shared constants (max durations, API paths)
 ├─ firmware/          ESP32 code (built and flashed from a PC, never runs on the Pi)
 ├─ docker-compose.yml
 ├─ docker-compose.dev.yml  local Mosquitto for development (same image version as the Pi)

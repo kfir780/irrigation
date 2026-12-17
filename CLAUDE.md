@@ -38,7 +38,7 @@ apps/backend   apps/web   apps/simulator   packages/contract   firmware/
 - Follow DESIGN.md. If a task needs a change to the contract, API, data model or scheduler rules, **propose it first** and update DESIGN.md in the same change.
 - Work in small tasks. For anything non-trivial, show a plan before writing code.
 - Stay in scope. No unrelated refactors or "while I'm here" changes; list suggestions at the end instead.
-- Validation schemas and shared constants (max durations, topic names) live only in `packages/contract`. Never duplicate them in apps.
+- Validation schemas and shared constants (max durations, topic names, API paths) live only in `packages/contract`. Never duplicate them in apps.
 - Ask before adding a new dependency. Check it supports ARM64 Linux (native modules need prebuilt binaries for the Pi).
 - Never commit secrets. `.env` and `firmware/secrets.h` are gitignored; keep the `.example` files up to date.
 - Never run destructive commands (`git push --force`, `git reset --hard`, deleting files outside the task, dropping the DB) without asking.
@@ -53,7 +53,7 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 - TypeScript strict; no `any` (use `unknown` and narrow). No non-null assertions without a comment explaining why.
 - **Backend layers:** routes (HTTP only: parse, call service, map result to status code) → services (business rules) → repositories (DB access). No business logic in route handlers, no SQL outside repositories.
 - **Inject dependencies** that touch the outside world: clock, MQTT client, DB. Services receive them as parameters, so tests can swap in fakes and the simulator.
-- **Classes:** services, repositories and other stateful components (MQTT transport, device mirror, scheduler, simulated device) are classes with constructor injection (`constructor(private readonly taps: TapRepository) {}`), not factory functions returning objects. Route registration stays plain functions, and route paths are constants (`routes/paths.ts`).
+- **Classes:** services, repositories and other stateful components (MQTT transport, device mirror, scheduler, simulated device) are classes with constructor injection (`constructor(private readonly taps: TapRepository) {}`), not factory functions returning objects. Route registration stays plain functions, and route paths are constants in `packages/contract` (`paths.ts`).
 - **Define first, then use:** put helper functions and private methods above the code that calls them, also inside classes (constructor, private helpers, then public methods).
 - **Errors:** one response shape for every error: `{ "error": "CODE", "message": "...", "details"?: {...} }`. Error codes are constants in `packages/contract`. Never swallow errors silently.
 - **Logging:** structured (pino), never `console.log` in backend code. Log every MQTT command published and every state/rejection received, with its `commandId`, so a command can be traced end to end.
