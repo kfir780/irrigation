@@ -23,6 +23,7 @@ function NumberSelect({ label, value, count, onChange }: NumberSelectProps) {
     <TextField
       select
       fullWidth
+      dir="rtl"
       label={label}
       value={value}
       onChange={(event) => {
@@ -47,7 +48,7 @@ export function TimeField({ time, onChange }: TimeFieldProps) {
   return (
     <>
       <Typography id={labelId}>{strings.startTime}</Typography>
-      {/* A time is written from left to right, in Hebrew too. */}
+      {/* The hour is on the left, in Hebrew too. Inside, each field is like all others. */}
       <Stack
         role="group"
         aria-labelledby={labelId}
