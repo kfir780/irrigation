@@ -1,4 +1,4 @@
-import type { SseTapState } from '@irrigation/contract';
+import { SECONDS_PER_MINUTE, type SseTapState } from '@irrigation/contract';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import CardActions from '@mui/material/CardActions';
@@ -7,8 +7,10 @@ import Typography from '@mui/material/Typography';
 import { useId, useState } from 'react';
 import type { Command } from '../commands/command.ts';
 import type { GardenActions } from '../live/use-garden.ts';
+import { tapHref } from '../router.ts';
+import type { NextRun } from '../schedules/next-run.ts';
 import { strings } from '../text/strings.ts';
-import { formatTime, minutesUntil } from '../time/format.ts';
+import { formatDayAndTime, formatTime, minutesUntil } from '../time/format.ts';
 import { FailureAlert } from './FailureAlert.tsx';
 import { WaterSheet } from './WaterSheet.tsx';
 
@@ -18,6 +20,7 @@ interface TapCardProps {
   /** False: this is the last known state, and the tap may have changed since. */
   readonly current: boolean;
   readonly systemActive: boolean;
+  readonly nextRun: NextRun | undefined;
   /** The latest command for this tap, if it still waits or failed. */
   readonly command: Command | undefined;
   readonly actions: GardenActions;
@@ -71,7 +74,7 @@ function TapButton({
  * inside a list.
  */
 export function TapCard(props: TapCardProps) {
-  const { tap, current, systemActive, command, actions } = props;
+  const { tap, now, current, systemActive, nextRun, command, actions } = props;
   const [choosing, setChoosing] = useState(false);
   const nameId = useId();
   const closeSheet = () => {
@@ -102,6 +105,15 @@ export function TapCard(props: TapCardProps) {
             {tap.source === 'schedule' ? strings.openedBySchedule : strings.openedManually}
           </Typography>
         )}
+        {/* While the system is off, the next run would be skipped. */}
+        {nextRun && systemActive && (
+          <Typography variant="body2" color="textSecondary">
+            {strings.nextRun(
+              formatDayAndTime(nextRun.at, now),
+              nextRun.durationSec / SECONDS_PER_MINUTE,
+            )}
+          </Typography>
+        )}
       </CardContent>
       <FailureAlert
         command={command}
@@ -116,6 +128,9 @@ export function TapCard(props: TapCardProps) {
             setChoosing(true);
           }}
         />
+        <Button href={tapHref(tap.tapId)} aria-describedby={nameId} sx={{ flexShrink: 0 }}>
+          {strings.toSchedules}
+        </Button>
       </CardActions>
       <WaterSheet
         open={choosing}

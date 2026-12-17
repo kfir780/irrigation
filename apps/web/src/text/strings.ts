@@ -1,4 +1,4 @@
-import type { ErrorCode, RejectionReason } from '@irrigation/contract';
+import type { Day, ErrorCode, RejectionReason } from '@irrigation/contract';
 import type { CommandAction } from '../commands/command.ts';
 
 const deviceOffline = 'אין קשר עם בקר ההשקיה';
@@ -43,6 +43,20 @@ const mayHaveFailed: Record<CommandAction, string> = {
   deactivate: 'ייתכן שהמערכת לא כובתה:',
 };
 
+const shortDays: Record<Day, string> = {
+  SUN: 'א׳',
+  MON: 'ב׳',
+  TUE: 'ג׳',
+  WED: 'ד׳',
+  THU: 'ה׳',
+  FRI: 'ו׳',
+  SAT: 'ש׳',
+};
+
+function formatMinutes(minutes: number): string {
+  return minutes === 1 ? 'דקה אחת' : `${String(minutes)} דקות`;
+}
+
 /** All text the user sees, in Hebrew. Button texts are verbs. */
 export const strings = {
   appTitle: 'השקיית הגינה',
@@ -58,6 +72,26 @@ export const strings = {
   minutes: 'דקות',
   minutesRange: (max: number): string => `מספר שלם, מ-1 עד ${String(max)}`,
   cannotWaterNow: 'אי אפשר להשקות כרגע',
+
+  tap: 'ברז',
+  schedules: 'תזמונים',
+  toSchedules: 'לתזמונים',
+  back: 'לחזור',
+  tryAgain: 'לנסות שוב',
+  loading: 'טוען…',
+  schedulesNotLoaded: 'לא ניתן לטעון את התזמונים',
+  noSchedules: 'אין עדיין תזמונים לברז הזה',
+  scheduleDisabled: 'מושבת',
+  everyDay: 'כל יום',
+  shortDays,
+  today: 'היום',
+  tomorrow: 'מחר',
+  startAndDuration: (startTime: string, minutes: number): string =>
+    `${startTime}, למשך ${formatMinutes(minutes)}`,
+  /** `when` is a day and a time. */
+  nextTime: (when: string): string => `הפעם הבאה: ${when}`,
+  nextRun: (when: string, minutes: number): string =>
+    `השקיה הבאה: ${when}, למשך ${formatMinutes(minutes)}`,
 
   system: 'מערכת ההשקיה',
   systemOn: 'פעילה',

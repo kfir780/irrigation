@@ -2,6 +2,8 @@ import Stack from '@mui/material/Stack';
 import { SYSTEM } from '../commands/command.ts';
 import type { LiveState } from '../live/live-reducer.ts';
 import type { GardenActions } from '../live/use-garden.ts';
+import { useSchedules } from '../queries/use-lists.ts';
+import { findNextRun } from '../schedules/next-run.ts';
 import { strings } from '../text/strings.ts';
 import { useNow } from '../time/use-now.ts';
 import { PageShell } from './PageShell.tsx';
@@ -17,6 +19,7 @@ interface HomeScreenProps {
 /** What is wrong, if anything, the switch of the whole system, and all taps. */
 export function HomeScreen({ live, actions }: HomeScreenProps) {
   const now = useNow();
+  const schedules = useSchedules().data ?? [];
   const { system } = live;
   const taps = system?.taps ?? [];
   const current = live.connection === 'live' && system?.online === true;
@@ -40,6 +43,7 @@ export function HomeScreen({ live, actions }: HomeScreenProps) {
               now={now}
               current={current}
               systemActive={system?.active === true}
+              nextRun={findNextRun(schedules, tap.tapId, now)}
               command={live.commands.get(tap.tapId)}
               actions={actions}
             />

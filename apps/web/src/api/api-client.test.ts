@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { schedule } from '../testing/schedules.ts';
 import { ApiClient, ApiError, REQUEST_TIMEOUT_MS } from './api-client.ts';
 
 const commandId = '0b6f9d2e-3c1a-4f5b-9e8d-7a6b5c4d3e2f';
@@ -40,6 +41,14 @@ it('turns the system off', async () => {
     '/system',
     expect.objectContaining({ method: 'PUT', body: '{"active":false}' }),
   );
+});
+
+it('loads the taps and the schedules', async () => {
+  fetchFn.mockResolvedValueOnce(Response.json([{ id: 1, name: 'דשא' }]));
+  expect(await api.listTaps()).toEqual([{ id: 1, name: 'דשא' }]);
+  fetchFn.mockResolvedValueOnce(Response.json([schedule()]));
+  expect(await api.listSchedules()).toEqual([schedule()]);
+  expect(fetchFn.mock.calls.map(([path]) => path)).toEqual(['/taps', '/schedules']);
 });
 
 it('turns an error of the backend into an ApiError with its code', async () => {

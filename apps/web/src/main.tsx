@@ -5,6 +5,7 @@ import { ApiClient } from './api/api-client.ts';
 import { App } from './App.tsx';
 import { CommandSender } from './commands/command-sender.ts';
 import { LiveConnection } from './live/live-connection.ts';
+import { createQueryClient } from './queries/query-client.ts';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -12,10 +13,12 @@ if (!rootElement) {
 }
 
 const connection = new LiveConnection(() => new EventSource(EVENTS_URL));
-const sender = new CommandSender(new ApiClient((...request) => fetch(...request)));
+const api = new ApiClient((...request) => fetch(...request));
+const sender = new CommandSender(api);
+const queryClient = createQueryClient();
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App connection={connection} sender={sender} />
+    <App connection={connection} sender={sender} queryApi={api} queryClient={queryClient} />
   </StrictMode>,
 );
