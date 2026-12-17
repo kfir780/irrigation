@@ -4,7 +4,10 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
+import IconButton from '@mui/material/IconButton';
+import SvgIcon from '@mui/material/SvgIcon';
 import TextField from '@mui/material/TextField';
+import Tooltip from '@mui/material/Tooltip';
 import { useId, useState } from 'react';
 import { useRenameTap } from '../queries/use-edits.ts';
 import { strings } from '../text/strings.ts';
@@ -13,9 +16,11 @@ import { SaveErrorAlert } from './SaveErrorAlert.tsx';
 interface RenameTapProps {
   readonly tapId: TapId;
   readonly name: string;
+  /** The element that shows the name, to tell the pencils apart when read aloud. */
+  readonly nameId: string;
 }
 
-interface RenameFormProps extends RenameTapProps {
+interface RenameFormProps extends Omit<RenameTapProps, 'nameId'> {
   readonly titleId: string;
   readonly onClose: () => void;
 }
@@ -64,8 +69,16 @@ function RenameForm({ tapId, name, titleId, onClose }: RenameFormProps) {
   );
 }
 
-/** A button that asks for a new name. The form starts fresh each time it opens. */
-export function RenameTap(props: RenameTapProps) {
+function PencilIcon() {
+  return (
+    <SvgIcon fontSize="small">
+      <path d="M3 17.25V21h3.75L17.8 9.95 14.05 6.2 3 17.25zM20.7 7.05a1 1 0 0 0 0-1.4L18.35 3.3a1 1 0 0 0-1.4 0L15.1 5.1l3.75 3.75 1.85-1.8z" />
+    </SvgIcon>
+  );
+}
+
+/** A pencil that opens a form for a new name. The form starts fresh each time it opens. */
+export function RenameTap({ nameId, ...tap }: RenameTapProps) {
   const [open, setOpen] = useState(false);
   const titleId = useId();
   const close = () => {
@@ -73,17 +86,19 @@ export function RenameTap(props: RenameTapProps) {
   };
   return (
     <>
-      <Button
-        variant="outlined"
-        sx={{ marginBlockEnd: 2 }}
-        onClick={() => {
-          setOpen(true);
-        }}
-      >
-        {strings.rename}
-      </Button>
+      {/* The tooltip is also the button's name for screen readers. */}
+      <Tooltip title={strings.rename}>
+        <IconButton
+          aria-describedby={nameId}
+          onClick={() => {
+            setOpen(true);
+          }}
+        >
+          <PencilIcon />
+        </IconButton>
+      </Tooltip>
       <Dialog open={open} onClose={close} fullWidth maxWidth="xs" aria-labelledby={titleId}>
-        <RenameForm {...props} titleId={titleId} onClose={close} />
+        <RenameForm {...tap} titleId={titleId} onClose={close} />
       </Dialog>
     </>
   );

@@ -9,7 +9,6 @@ import { HOME_HREF } from '../router.ts';
 import { strings } from '../text/strings.ts';
 import { useNow } from '../time/use-now.ts';
 import { PageShell } from './PageShell.tsx';
-import { RenameTap } from './RenameTap.tsx';
 import { ScheduleList } from './ScheduleList.tsx';
 import { StatusBanner } from './StatusBanner.tsx';
 
@@ -57,7 +56,7 @@ function TapSchedules({ tapId, canEdit }: TapSchedulesProps) {
   return <Typography role="status">{strings.loading}</Typography>;
 }
 
-/** One tap: its name and its schedules. Both can be edited while the ESP32 is offline. */
+/** The schedules of one tap. They can also be edited while the ESP32 is offline. */
 export function TapPage({ tapId, live }: TapPageProps) {
   const taps = useTaps();
   const name =
@@ -72,7 +71,6 @@ export function TapPage({ tapId, live }: TapPageProps) {
   return (
     <PageShell title={name ?? strings.tap} backHref={HOME_HREF}>
       <StatusBanner live={live} />
-      {name !== undefined && <RenameTap tapId={tapId} name={name} />}
       <Typography variant="h6" component="h2" gutterBottom>
         {strings.schedules}
       </Typography>
