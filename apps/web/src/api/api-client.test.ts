@@ -70,6 +70,22 @@ it('switches a schedule off', async () => {
   ]);
 });
 
+it('creates, replaces and deletes a schedule', async () => {
+  const { days, startTime, durationSec, enabled } = schedule();
+  const input = { days, startTime, durationSec, enabled };
+  fetchFn.mockResolvedValueOnce(Response.json(schedule({ id: 7 }), { status: 201 }));
+  expect(await api.createSchedule(1, input)).toEqual(schedule({ id: 7 }));
+  fetchFn.mockResolvedValueOnce(Response.json(schedule({ id: 7 })));
+  expect(await api.replaceSchedule(1, 7, input)).toEqual(schedule({ id: 7 }));
+  fetchFn.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await api.deleteSchedule(1, 7);
+  expect(fetchFn.mock.calls.map(([path, init]) => [init?.method, path, init?.body])).toEqual([
+    ['POST', '/taps/1/schedules', JSON.stringify(input)],
+    ['PUT', '/taps/1/schedules/7', JSON.stringify(input)],
+    ['DELETE', '/taps/1/schedules/7', undefined],
+  ]);
+});
+
 it('turns an error of the backend into an ApiError with its code', async () => {
   const body = { error: 'DEVICE_OFFLINE', message: 'The device is offline' };
   fetchFn.mockResolvedValue(Response.json(body, { status: 409 }));

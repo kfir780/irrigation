@@ -33,6 +33,7 @@ function TapSchedules({ tapId, canEdit }: TapSchedulesProps) {
   if (schedules.data) {
     return (
       <ScheduleList
+        tapId={tapId}
         schedules={schedules.data.filter((one) => one.tapId === tapId)}
         now={now}
         canEdit={canEdit}

@@ -3,7 +3,13 @@ import type { ApiClient } from '../api/api-client.ts';
 
 export type QueryApi = Pick<
   ApiClient,
-  'listTaps' | 'listSchedules' | 'renameTap' | 'setScheduleEnabled'
+  | 'listTaps'
+  | 'listSchedules'
+  | 'renameTap'
+  | 'setScheduleEnabled'
+  | 'createSchedule'
+  | 'replaceSchedule'
+  | 'deleteSchedule'
 >;
 
 /** Gives the queries their API, so that tests can pass a fake one. */

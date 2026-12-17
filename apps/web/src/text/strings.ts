@@ -67,7 +67,7 @@ export const strings = {
   cancel: 'לבטל',
   hide: 'להסתיר',
 
-  /** Followed by the tap's name. */
+  /** Before watering it is followed by the tap's name. */
   howLong: 'כמה זמן להשקות?',
   minutes: 'דקות',
   minutesRange: (max: number): string => `מספר שלם, מ-1 עד ${String(max)}`,
@@ -92,6 +92,21 @@ export const strings = {
   notSaved: 'השינוי לא נשמר:',
   /** The same when we cannot know. Followed by the reason. */
   mayNotBeSaved: 'ייתכן שהשינוי לא נשמר:',
+  addSchedule: 'להוסיף תזמון',
+  newScheduleTitle: 'תזמון חדש',
+  edit: 'לערוך',
+  editScheduleTitle: 'עריכת תזמון',
+  chooseDays: 'באילו ימים להשקות?',
+  chooseAllDays: 'לבחור הכול',
+  /** `day` is a short day name. */
+  dayName: (day: string): string => `יום ${day}`,
+  startTime: 'שעת התחלה',
+  /** The time and duration of another schedule, and its days. */
+  overlaps: (start: string, days: string): string => `חופף לתזמון קיים: ${start} (${days})`,
+  delete: 'למחוק',
+  deleting: 'מוחק…',
+  deleteScheduleTitle: 'למחוק את התזמון?',
+  deleteScheduleWarning: 'אם הברז משקה עכשיו לפי התזמון הזה, ההשקיה לא תיעצר.',
   everyDay: 'כל יום',
   shortDays,
   today: 'היום',
