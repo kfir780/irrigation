@@ -52,7 +52,13 @@ async function follow(link: HTMLElement): Promise<void> {
   await settle(10);
 }
 
-const items = () => screen.queryAllByRole('listitem').map(({ textContent }) => textContent);
+/** The text of each item, without its buttons. */
+const items = () =>
+  screen.queryAllByRole('listitem').map((item) =>
+    within(item)
+      .queryAllByRole('button')
+      .reduce((text, button) => text.replace(button.textContent, ''), item.textContent),
+  );
 const card = (name: string) => screen.getByRole('listitem', { name });
 /** Loads since the last call. */
 function loads(): number {

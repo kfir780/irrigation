@@ -11,11 +11,13 @@ import {
   tapOpenPath,
   tapPath,
   tapSchedulePath,
+  tapSchedulesPath,
   tapSchema,
   type CommandId,
   type ErrorCode,
   type OpenTapBody,
   type ScheduleId,
+  type ScheduleInput,
   type SchedulePatch,
   type ScheduleResponse,
   type SystemBody,
@@ -43,7 +45,7 @@ export class ApiError extends Error {
 export class ApiClient {
   constructor(private readonly fetchFn: typeof fetch) {}
 
-  /** The JSON body of a successful response. */
+  /** The JSON body of a successful response. Undefined if it has none (204). */
   private async request(method: string, path: string, body?: unknown): Promise<unknown> {
     const abort = new AbortController();
     const timer = setTimeout(() => {
@@ -58,6 +60,7 @@ export class ApiClient {
           body: JSON.stringify(body),
         }),
       });
+      if (response.status === 204) return undefined;
       const data: unknown = await response.json();
       if (response.ok) return data;
       const { error, message } = errorResponseSchema.parse(data);
@@ -84,6 +87,24 @@ export class ApiClient {
     return tapSchema.parse(
       await this.request('PATCH', tapPath(tapId), { name } satisfies TapPatch),
     );
+  }
+
+  async createSchedule(tapId: TapId, input: ScheduleInput): Promise<ScheduleResponse> {
+    return scheduleResponseSchema.parse(await this.request('POST', tapSchedulesPath(tapId), input));
+  }
+
+  async replaceSchedule(
+    tapId: TapId,
+    scheduleId: ScheduleId,
+    input: ScheduleInput,
+  ): Promise<ScheduleResponse> {
+    return scheduleResponseSchema.parse(
+      await this.request('PUT', tapSchedulePath(tapId, scheduleId), input),
+    );
+  }
+
+  async deleteSchedule(tapId: TapId, scheduleId: ScheduleId): Promise<void> {
+    await this.request('DELETE', tapSchedulePath(tapId, scheduleId));
   }
 
   async setScheduleEnabled(
