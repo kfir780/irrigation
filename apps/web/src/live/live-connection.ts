@@ -2,6 +2,7 @@ import {
   SSE_EVENTS,
   SSE_PING_INTERVAL_SEC,
   SSE_SILENCE_TIMEOUT_SEC,
+  sseCommandRejectedSchema,
   sseStateSchema,
 } from '@irrigation/contract';
 import type { LiveAction } from './live-reducer.ts';
@@ -56,12 +57,17 @@ export class LiveConnection {
     this.setTimer(this.retryLater, SILENCE_TIMEOUT_MS);
   }
 
-  private receiveState(event: Event): void {
+  private receive(name: string, event: Event): void {
     try {
       const data: unknown = event instanceof MessageEvent ? JSON.parse(String(event.data)) : null;
-      this.dispatch({ type: 'state', state: sseStateSchema.parse(data) });
+      if (name === SSE_EVENTS.state) {
+        this.dispatch({ type: 'state', state: sseStateSchema.parse(data) });
+      } else if (name === SSE_EVENTS.commandRejected) {
+        const rejection = sseCommandRejectedSchema.parse(data);
+        this.dispatch({ type: 'command-rejected', rejection });
+      }
     } catch (error) {
-      console.error('Ignored a state that does not match the contract', error);
+      console.error(`Ignored a ${name} event that does not match the contract`, error);
     }
   }
 
@@ -73,7 +79,7 @@ export class LiveConnection {
       source.addEventListener(name, (event) => {
         if (source !== this.source) return; // From a stream that we already closed.
         this.expectNextEvent();
-        if (name === SSE_EVENTS.state) this.receiveState(event);
+        this.receive(name, event);
       });
     }
     source.addEventListener('error', () => {

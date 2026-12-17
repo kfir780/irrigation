@@ -13,7 +13,7 @@ it('shows nothing when all is well', () => {
   expect(screen.queryByRole('status')).toBeNull();
 });
 
-it.each<[string, LiveState, string]>([
+it.each<[string, Pick<LiveState, 'connection' | 'system'>, string]>([
   ['connecting', { connection: 'connecting', system: undefined }, strings.connecting],
   [
     'a lost connection before any state',

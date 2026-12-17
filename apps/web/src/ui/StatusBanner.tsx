@@ -2,6 +2,9 @@ import Alert, { type AlertColor } from '@mui/material/Alert';
 import type { LiveState } from '../live/live-reducer.ts';
 import { strings } from '../text/strings.ts';
 
+/** What the banner needs to know. */
+type LiveStatus = Pick<LiveState, 'connection' | 'system'>;
+
 interface Problem {
   readonly text: string;
   readonly severity: AlertColor;
@@ -10,7 +13,7 @@ interface Problem {
 }
 
 /** The most important problem only. Without a connection, nothing else we know is certain. */
-function findProblem({ connection, system }: LiveState): Problem | undefined {
+function findProblem({ connection, system }: LiveStatus): Problem | undefined {
   if (connection === 'reconnecting') {
     return { text: strings.reconnecting, severity: 'warning', outdated: true };
   }
@@ -23,7 +26,7 @@ function findProblem({ connection, system }: LiveState): Problem | undefined {
 }
 
 /** Says in words what is wrong. Shows nothing when all is well. */
-export function StatusBanner({ live }: { readonly live: LiveState }) {
+export function StatusBanner({ live }: { readonly live: LiveStatus }) {
   const problem = findProblem(live);
   if (!problem) return null;
   const showsTaps = (live.system?.taps.length ?? 0) > 0;
