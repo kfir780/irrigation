@@ -35,7 +35,7 @@ import {
   scheduleSchema,
   startTimeSchema,
 } from './schedule.js';
-import { SSE_EVENTS, sseCommandRejectedSchema, sseStateSchema } from './sse.js';
+import { SSE_EVENTS, sseCommandRejectedSchema, ssePingSchema, sseStateSchema } from './sse.js';
 
 const COMMAND_ID = '0b6f9d2e-3c1a-4f5b-9e8d-7a6b5c4d3e2f';
 const NOW = '2026-12-06T16:57:01.000Z';
@@ -403,7 +403,17 @@ describe('MQTT payloads', () => {
 
 describe('SSE payloads', () => {
   it('names the events', () => {
-    expect(SSE_EVENTS).toEqual({ state: 'state', commandRejected: 'command-rejected' });
+    expect(SSE_EVENTS).toEqual({
+      state: 'state',
+      commandRejected: 'command-rejected',
+      ping: 'ping',
+    });
+  });
+
+  it('accepts a ping, also if it carries more fields later', () => {
+    expect(ssePingSchema.safeParse({}).success).toBe(true);
+    expect(ssePingSchema.safeParse({ extra: 1 }).success).toBe(true);
+    expect(ssePingSchema.safeParse(null).success).toBe(false);
   });
 
   it('accepts a state snapshot', () => {

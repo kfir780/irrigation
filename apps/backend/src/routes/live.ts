@@ -1,12 +1,22 @@
 import { Readable } from 'node:stream';
+import { SSE_EVENTS, SSE_PING_INTERVAL_SEC, type SsePing } from '@irrigation/contract';
 import type { App } from '../app.js';
 import type { LiveEvent, LiveUpdates } from '../services/live.js';
 import { EVENTS_URL } from './paths.js';
 
-/** Keeps a quiet connection alive, and reveals one whose browser is gone. */
-export const HEARTBEAT_MS = 30_000;
+interface PingEvent {
+  readonly event: typeof SSE_EVENTS.ping;
+  readonly data: SsePing;
+}
 
-function format({ event, data }: LiveEvent): string {
+/**
+ * Sent on every stream at a fixed interval. It keeps a quiet connection alive, reveals one whose
+ * browser is gone, and lets the browser notice a connection that died silently.
+ */
+const PING: PingEvent = { event: SSE_EVENTS.ping, data: {} };
+export const PING_INTERVAL_MS = SSE_PING_INTERVAL_SEC * 1000;
+
+function format({ event, data }: LiveEvent | PingEvent): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
@@ -25,11 +35,11 @@ export function openStream(live: Pick<LiveUpdates, 'subscribe'>): Readable {
   const unsubscribe = live.subscribe((event) => {
     write(format(event));
   });
-  const heartbeat = setInterval(() => {
-    write(': ping\n\n');
-  }, HEARTBEAT_MS);
+  const pings = setInterval(() => {
+    write(format(PING));
+  }, PING_INTERVAL_MS);
   stream.once('close', () => {
-    clearInterval(heartbeat);
+    clearInterval(pings);
     unsubscribe();
   });
   return stream;
