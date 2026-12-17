@@ -23,11 +23,7 @@ beforeEach(() => {
   openTap.mockReset().mockResolvedValue(commandId);
   closeTap.mockReset().mockResolvedValue(commandId);
   setActive.mockReset().mockResolvedValue(commandId);
-  renderApp(
-    sources,
-    { openTap, closeTap, setActive },
-    { listTaps: () => Promise.resolve([]), listSchedules: () => Promise.resolve([]) },
-  );
+  renderApp(sources, { openTap, closeTap, setActive }, {});
 });
 afterEach(() => {
   vi.useRealTimers();

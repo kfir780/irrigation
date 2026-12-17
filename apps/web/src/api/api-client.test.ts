@@ -51,6 +51,25 @@ it('loads the taps and the schedules', async () => {
   expect(fetchFn.mock.calls.map(([path]) => path)).toEqual(['/taps', '/schedules']);
 });
 
+it('renames a tap', async () => {
+  fetchFn.mockResolvedValue(Response.json({ id: 3, name: 'ורדים' }));
+  expect(await api.renameTap(3, 'ורדים')).toEqual({ id: 3, name: 'ורדים' });
+  const [path, init] = fetchFn.mock.calls[0] ?? [];
+  expect([path, init?.method, init?.body]).toEqual(['/taps/3', 'PATCH', '{"name":"ורדים"}']);
+});
+
+it('switches a schedule off', async () => {
+  const saved = schedule({ id: 7, enabled: false, nextRunAt: null });
+  fetchFn.mockResolvedValue(Response.json(saved));
+  expect(await api.setScheduleEnabled(1, 7, false)).toEqual(saved);
+  const [path, init] = fetchFn.mock.calls[0] ?? [];
+  expect([path, init?.method, init?.body]).toEqual([
+    '/taps/1/schedules/7',
+    'PATCH',
+    '{"enabled":false}',
+  ]);
+});
+
 it('turns an error of the backend into an ApiError with its code', async () => {
   const body = { error: 'DEVICE_OFFLINE', message: 'The device is offline' };
   fetchFn.mockResolvedValue(Response.json(body, { status: 409 }));

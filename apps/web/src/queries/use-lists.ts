@@ -4,6 +4,9 @@ import { useEffect } from 'react';
 import type { LiveState } from '../live/live-reducer.ts';
 import { useQueryApi } from './query-api.ts';
 
+export const TAPS_KEY = ['taps'] as const;
+export const SCHEDULES_KEY = ['schedules'] as const;
+
 /** How soon to ask again if a start has passed but the backend still reports it (clocks differ). */
 export const PASSED_REFETCH_MS = 10_000;
 
@@ -19,31 +22,35 @@ function untilNextRun(schedules: readonly ScheduleResponse[] | undefined): numbe
 
 export function useTaps(): UseQueryResult<Tap[]> {
   const api = useQueryApi();
-  return useQuery({ queryKey: ['taps'], queryFn: () => api.listTaps() });
+  return useQuery({ queryKey: TAPS_KEY, queryFn: () => api.listTaps() });
 }
 
 /** The schedules of all taps. */
 export function useSchedules(): UseQueryResult<ScheduleResponse[]> {
   const api = useQueryApi();
   return useQuery({
-    queryKey: ['schedules'],
+    queryKey: SCHEDULES_KEY,
     queryFn: () => api.listSchedules(),
     refetchInterval: ({ state }) => untilNextRun(state.data),
   });
 }
 
 /**
- * Loads the lists again when SSE reconnects, and when it reports something that changes them: a
- * run that starts or ends, a new name, or a clock that got synced.
+ * Loads both lists again when SSE reconnects, since changes may have been missed. Schedules also
+ * when SSE reports something that changes a next run: a run that starts or ends, or a clock that
+ * got synced. A new name needs no load, since the app shows the names that SSE reports.
  */
 export function useRefreshLists({ connection, system }: LiveState): void {
   const queryClient = useQueryClient();
   const live = connection === 'live';
   const reported = JSON.stringify([
     system?.clockSynced,
-    system?.taps.map(({ tapId, name, open }) => [tapId, name, open]),
+    system?.taps.map(({ tapId, open }) => [tapId, open]),
   ]);
   useEffect(() => {
-    if (live) void queryClient.invalidateQueries();
+    if (live) void queryClient.invalidateQueries({ queryKey: TAPS_KEY });
+  }, [live, queryClient]);
+  useEffect(() => {
+    if (live) void queryClient.invalidateQueries({ queryKey: SCHEDULES_KEY });
   }, [live, reported, queryClient]);
 }

@@ -82,6 +82,16 @@ export const strings = {
   schedulesNotLoaded: 'לא ניתן לטעון את התזמונים',
   noSchedules: 'אין עדיין תזמונים לברז הזה',
   scheduleDisabled: 'מושבת',
+  rename: 'לשנות שם',
+  renameTitle: 'איך לקרוא לברז?',
+  tapName: 'שם הברז',
+  nameLength: (max: number): string => `עד ${String(max)} תווים`,
+  save: 'לשמור',
+  saving: 'שומר…',
+  /** An edit was refused. Followed by the reason. */
+  notSaved: 'השינוי לא נשמר:',
+  /** The same when we cannot know. Followed by the reason. */
+  mayNotBeSaved: 'ייתכן שהשינוי לא נשמר:',
   everyDay: 'כל יום',
   shortDays,
   today: 'היום',
