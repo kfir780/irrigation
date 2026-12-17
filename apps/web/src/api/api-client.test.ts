@@ -33,6 +33,15 @@ it('closes a tap, without a body', async () => {
   expect(init).not.toHaveProperty('headers');
 });
 
+it('turns the system off', async () => {
+  fetchFn.mockResolvedValue(Response.json({ commandId }, { status: 202 }));
+  expect(await api.setActive(false)).toBe(commandId);
+  expect(fetchFn).toHaveBeenCalledExactlyOnceWith(
+    '/system',
+    expect.objectContaining({ method: 'PUT', body: '{"active":false}' }),
+  );
+});
+
 it('turns an error of the backend into an ApiError with its code', async () => {
   const body = { error: 'DEVICE_OFFLINE', message: 'The device is offline' };
   fetchFn.mockResolvedValue(Response.json(body, { status: 409 }));

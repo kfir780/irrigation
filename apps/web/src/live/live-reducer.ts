@@ -1,5 +1,5 @@
-import type { CommandId, SseCommandRejected, SseState, TapId } from '@irrigation/contract';
-import type { CommandFailure, TapCommand, TapRequest } from '../commands/tap-command.ts';
+import type { CommandId, SseCommandRejected, SseState } from '@irrigation/contract';
+import type { Command, CommandAction, CommandFailure, CommandTarget } from '../commands/command.ts';
 
 /**
  * `connecting`: nothing received yet. `live`: what we show is current.
@@ -7,19 +7,19 @@ import type { CommandFailure, TapCommand, TapRequest } from '../commands/tap-com
  */
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting';
 
-type TapCommands = ReadonlyMap<TapId, TapCommand>;
+type Commands = ReadonlyMap<CommandTarget, Command>;
 
 export interface LiveState {
   readonly connection: ConnectionStatus;
   /** The last state the backend sent. Undefined until the first one. Commands never change it. */
   readonly system: SseState | undefined;
   /** Commands that wait for their result, or that failed. */
-  readonly commands: TapCommands;
+  readonly commands: Commands;
 }
 
 /** An answer to one command: `attempt` says which. */
 interface ForCommand {
-  readonly tapId: TapId;
+  readonly target: CommandTarget;
   readonly attempt: number;
 }
 
@@ -27,10 +27,10 @@ export type LiveAction =
   | { readonly type: 'state'; readonly state: SseState }
   | { readonly type: 'connection-lost' }
   | { readonly type: 'command-rejected'; readonly rejection: SseCommandRejected }
-  | (ForCommand & { readonly type: 'command-sent'; readonly action: TapRequest['action'] })
+  | (ForCommand & { readonly type: 'command-sent'; readonly action: CommandAction })
   | (ForCommand & { readonly type: 'command-accepted'; readonly commandId: CommandId })
   | (ForCommand & { readonly type: 'command-failed'; readonly failure: CommandFailure })
-  | { readonly type: 'failure-hidden'; readonly tapId: TapId };
+  | { readonly type: 'failure-hidden'; readonly target: CommandTarget };
 
 export const INITIAL_LIVE_STATE: LiveState = {
   connection: 'connecting',
@@ -38,27 +38,38 @@ export const INITIAL_LIVE_STATE: LiveState = {
   commands: new Map(),
 };
 
-/** Drops every command whose tap now does what was asked. */
-function withoutDone(commands: TapCommands, { taps }: SseState): TapCommands {
-  const open = new Map(taps.map((tap) => [tap.tapId, tap.open]));
-  return new Map(
-    [...commands].filter(([tapId, { action }]) => open.get(tapId) !== (action === 'open')),
-  );
+/** True if the state shows what was asked. */
+function isDone(target: CommandTarget, action: CommandAction, { active, taps }: SseState): boolean {
+  const open = taps.find((tap) => tap.tapId === target)?.open;
+  switch (action) {
+    case 'open':
+      return open === true;
+    case 'close':
+      return open === false;
+    case 'activate':
+      return active;
+    case 'deactivate':
+      return !active;
+  }
 }
 
-/** Changes the command only if it is still the tap's latest one and still waits. */
+function withoutDone(commands: Commands, state: SseState): Commands {
+  return new Map([...commands].filter(([target, { action }]) => !isDone(target, action, state)));
+}
+
+/** Changes the command only if it is still the latest one for its target and still waits. */
 function updateWaiting(
   current: LiveState,
-  { tapId, attempt }: ForCommand,
-  update: (command: TapCommand) => TapCommand,
+  { target, attempt }: ForCommand,
+  update: (command: Command) => Command,
 ): LiveState {
-  const command = current.commands.get(tapId);
+  const command = current.commands.get(target);
   if (command?.attempt !== attempt || command.failure) return current;
-  return { ...current, commands: new Map(current.commands).set(tapId, update(command)) };
+  return { ...current, commands: new Map(current.commands).set(target, update(command)) };
 }
 
 /** Every browser gets every rejection, so most of them can be for someone else's command. */
-function reject(command: TapCommand, { commandId, reason }: SseCommandRejected): TapCommand {
+function reject(command: Command, { commandId, reason }: SseCommandRejected): Command {
   if (command.failure) return command;
   if (command.commandId === commandId) return { ...command, failure: { kind: 'rejected', reason } };
   if (command.commandId) return command;
@@ -80,12 +91,12 @@ export function liveReducer(current: LiveState, action: LiveAction): LiveState {
     case 'connection-lost':
       return { ...current, connection: 'reconnecting' };
     case 'command-sent': {
-      const command: TapCommand = {
+      const command: Command = {
         action: action.action,
         attempt: action.attempt,
         earlyRejections: [],
       };
-      return { ...current, commands: new Map(current.commands).set(action.tapId, command) };
+      return { ...current, commands: new Map(current.commands).set(action.target, command) };
     }
     case 'command-accepted':
       return updateWaiting(current, action, (command) => {
@@ -100,15 +111,15 @@ export function liveReducer(current: LiveState, action: LiveAction): LiveState {
       return {
         ...current,
         commands: new Map(
-          [...current.commands].map(([tapId, command]) => [
-            tapId,
+          [...current.commands].map(([target, command]) => [
+            target,
             reject(command, action.rejection),
           ]),
         ),
       };
     case 'failure-hidden': {
       const commands = new Map(current.commands);
-      commands.delete(action.tapId);
+      commands.delete(action.target);
       return { ...current, commands };
     }
   }

@@ -1,5 +1,6 @@
 import type { SseCommandRejected } from '@irrigation/contract';
 import { describe, expect, it } from 'vitest';
+import { SYSTEM } from '../commands/command.ts';
 import { systemState } from '../testing/states.ts';
 import {
   INITIAL_LIVE_STATE,
@@ -22,14 +23,14 @@ const tap1Open: LiveAction = {
 };
 const sent = (attempt = 1, action: 'open' | 'close' = 'open'): LiveAction => ({
   type: 'command-sent',
-  tapId: 1,
+  target: 1,
   action,
   attempt,
 });
-const accepted: LiveAction = { type: 'command-accepted', tapId: 1, attempt: 1, commandId: OURS };
+const accepted: LiveAction = { type: 'command-accepted', target: 1, attempt: 1, commandId: OURS };
 const notConfirmed = (attempt = 1): LiveAction => ({
   type: 'command-failed',
-  tapId: 1,
+  target: 1,
   attempt,
   failure: { kind: 'not-confirmed' },
 });
@@ -56,6 +57,29 @@ describe('the state', () => {
     const before = run(closed);
     const after = [sent(), accepted, notConfirmed()].reduce(liveReducer, before);
     expect(after.system).toBe(before.system);
+  });
+});
+
+describe('a command for the system', () => {
+  const on: LiveAction = closed;
+  const off: LiveAction = { type: 'state', state: systemState({ active: false }) };
+  const forSystem = (action: 'activate' | 'deactivate'): LiveAction => ({
+    type: 'command-sent',
+    target: SYSTEM,
+    action,
+    attempt: 1,
+  });
+
+  it('waits until the ESP32 reports the mode', () => {
+    expect(run(on, forSystem('deactivate'), on).commands.size).toBe(1);
+    expect(run(on, forSystem('deactivate'), off).commands.size).toBe(0);
+    expect(run(off, forSystem('activate'), off).commands.size).toBe(1);
+    expect(run(off, forSystem('activate'), on).commands.size).toBe(0);
+  });
+
+  it('is kept apart from the commands of the taps', () => {
+    const state = run(on, sent(), forSystem('deactivate'), off);
+    expect([...state.commands.keys()]).toEqual([1]);
   });
 });
 
@@ -100,7 +124,7 @@ describe('a command', () => {
   it('leaves the screen when the user hides its failure, or when the tap obeys after all', () => {
     const failed = run(closed, sent(), notConfirmed());
     expect(failed.commands.size).toBe(1);
-    expect(liveReducer(failed, { type: 'failure-hidden', tapId: 1 }).commands.size).toBe(0);
+    expect(liveReducer(failed, { type: 'failure-hidden', target: 1 }).commands.size).toBe(0);
     expect(liveReducer(failed, tap1Open).commands.size).toBe(0);
   });
 });

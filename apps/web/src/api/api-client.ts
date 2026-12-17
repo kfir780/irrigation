@@ -1,11 +1,13 @@
 import {
   commandAcceptedSchema,
   errorResponseSchema,
+  SYSTEM_URL,
   tapClosePath,
   tapOpenPath,
   type CommandId,
   type ErrorCode,
   type OpenTapBody,
+  type SystemBody,
   type TapId,
 } from '@irrigation/contract';
 
@@ -51,15 +53,19 @@ export class ApiClient {
     }
   }
 
-  private async command(path: string, body?: unknown): Promise<CommandId> {
-    return commandAcceptedSchema.parse(await this.request('POST', path, body)).commandId;
+  private async command(method: string, path: string, body?: unknown): Promise<CommandId> {
+    return commandAcceptedSchema.parse(await this.request(method, path, body)).commandId;
   }
 
   openTap(tapId: TapId, durationSec: number): Promise<CommandId> {
-    return this.command(tapOpenPath(tapId), { durationSec } satisfies OpenTapBody);
+    return this.command('POST', tapOpenPath(tapId), { durationSec } satisfies OpenTapBody);
   }
 
   closeTap(tapId: TapId): Promise<CommandId> {
-    return this.command(tapClosePath(tapId));
+    return this.command('POST', tapClosePath(tapId));
+  }
+
+  setActive(active: boolean): Promise<CommandId> {
+    return this.command('PUT', SYSTEM_URL, { active } satisfies SystemBody);
   }
 }

@@ -15,6 +15,7 @@ const NOW = new Date('2026-12-17T16:30:00Z');
 const commandId = '0b6f9d2e-3c1a-4f5b-9e8d-7a6b5c4d3e2f';
 const openTap = vi.fn<CommandApi['openTap']>();
 const closeTap = vi.fn<CommandApi['closeTap']>();
+const setActive = vi.fn<CommandApi['setActive']>();
 
 let sources: FakeLiveSources;
 
@@ -23,10 +24,11 @@ beforeEach(() => {
   sources = new FakeLiveSources();
   openTap.mockReset().mockResolvedValue(commandId);
   closeTap.mockReset().mockResolvedValue(commandId);
+  setActive.mockReset().mockResolvedValue(commandId);
   render(
     <App
       connection={new LiveConnection(sources.open)}
-      sender={new CommandSender({ openTap, closeTap })}
+      sender={new CommandSender({ openTap, closeTap, setActive })}
     />,
     { wrapper: StrictMode },
   );
@@ -106,6 +108,90 @@ it('keeps only one stream open, although StrictMode mounts the app twice', () =>
   expect(sources.all.filter(({ closed }) => !closed)).toHaveLength(1);
 });
 
+/** Clicks, and lets the answer of the API arrive. */
+const click = (element: HTMLElement) =>
+  act(async () => {
+    fireEvent.click(element);
+    await Promise.resolve();
+  });
+
+/** Sheets and dialogs slide away; until then they cover the rest of the page. */
+const finishAnimations = () => {
+  act(() => {
+    vi.advanceTimersByTime(1_000);
+  });
+};
+
+describe('the switch of the system', () => {
+  const systemSwitch = () => screen.getByRole<HTMLInputElement>('switch', { name: strings.system });
+  /** Whether it is on, whether it can be used, and the text next to it. */
+  const shown = () => {
+    const { checked, disabled } = systemSwitch();
+    const text = document.getElementById(systemSwitch().getAttribute('aria-describedby') ?? '');
+    return { on: checked, enabled: !disabled, text: text?.textContent };
+  };
+  const dialogButton = (name: string) =>
+    within(screen.getByRole('dialog', { name: strings.deactivateTitle })).getByRole('button', {
+      name,
+    });
+  const ON = { on: true, enabled: true, text: strings.systemOn };
+  const OFF = { on: false, enabled: true, text: strings.systemOff };
+
+  it('turns the system off after a confirmation, once the ESP32 reports it', async () => {
+    receive();
+    expect(shown()).toEqual(ON);
+    await click(systemSwitch());
+    expect(setActive).not.toHaveBeenCalled();
+    await click(dialogButton(strings.deactivate));
+    finishAnimations();
+    expect(setActive).toHaveBeenCalledExactlyOnceWith(false);
+    expect(shown()).toEqual({ on: true, enabled: false, text: strings.systemDeactivating });
+    receive({ active: false });
+    expect(shown()).toEqual(OFF);
+  });
+
+  it('stays on if the user cancels', async () => {
+    receive();
+    await click(systemSwitch());
+    await click(dialogButton(strings.cancel));
+    finishAnimations();
+    expect(setActive).not.toHaveBeenCalled();
+    expect(shown()).toEqual(ON);
+  });
+
+  it('turns the system on without asking', async () => {
+    receive({ active: false });
+    await click(systemSwitch());
+    expect(setActive).toHaveBeenCalledExactlyOnceWith(true);
+    expect(shown()).toEqual({ on: false, enabled: false, text: strings.systemActivating });
+    receive();
+    expect(shown()).toEqual(ON);
+  });
+
+  it('cannot be used while the device is offline, also not from an open dialog', async () => {
+    receive();
+    await click(systemSwitch());
+    receive({ online: false });
+    const confirm = dialogButton(strings.deactivate);
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    await click(dialogButton(strings.cancel));
+    finishAnimations();
+    expect(shown()).toEqual({ ...ON, enabled: false });
+  });
+
+  it('says why it failed, and can be used again', async () => {
+    setActive.mockRejectedValue(new ApiError('DEVICE_OFFLINE', 'offline'));
+    receive({ active: false });
+    await click(systemSwitch());
+    expect(screen.getByRole('alert').textContent).toBe(
+      `${strings.failed.activate} ${strings.errors.DEVICE_OFFLINE}`,
+    );
+    expect(shown()).toEqual(OFF);
+    await click(screen.getByRole('button', { name: strings.hide }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
 describe('the button of a tap', () => {
   const card = (name = 'דשא') => screen.getByRole('listitem', { name });
   const button = (name: string) => within(card()).getByRole<HTMLButtonElement>('button', { name });
@@ -114,18 +200,10 @@ describe('the button of a tap', () => {
     const buttons = within(card()).getAllByRole<HTMLButtonElement>('button');
     return buttons.map(({ textContent, disabled }) => [textContent, !disabled]);
   };
-  /** Clicks, and lets the answer of the API arrive. */
-  const click = (element: HTMLElement) =>
-    act(async () => {
-      fireEvent.click(element);
-      await Promise.resolve();
-    });
   const water = async () => {
     await click(button(strings.water));
     await click(screen.getByRole('button', { name: strings.startWatering }));
-    act(() => {
-      vi.advanceTimersByTime(1_000); // The sheet slides away; until then it covers the cards.
-    });
+    finishAnimations();
   };
 
   it('waters, and shows the tap as open only once the ESP32 reports it', async () => {
@@ -173,7 +251,7 @@ describe('the button of a tap', () => {
     receive();
     await water();
     const alert = within(card()).getByRole('alert');
-    expect(alert.textContent).toBe(`${strings.failed('open')} ${strings.errors.TAP_STATE_UNKNOWN}`);
+    expect(alert.textContent).toBe(`${strings.failed.open} ${strings.errors.TAP_STATE_UNKNOWN}`);
     expect(button(strings.water).disabled).toBe(false);
     await click(button(strings.hide));
     expect(within(card()).queryByRole('alert')).toBeNull();
@@ -198,7 +276,7 @@ describe('the button of a tap', () => {
       vi.advanceTimersByTime(CONFIRM_TIMEOUT_MS);
     });
     expect(within(card()).getByRole('alert').textContent).toBe(
-      `${strings.mayHaveFailed('close')} ${strings.notConfirmed}`,
+      `${strings.mayHaveFailed.close} ${strings.notConfirmed}`,
     );
     await click(button(strings.stop));
     expect(closeTap).toHaveBeenCalledTimes(2);
