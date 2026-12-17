@@ -3,7 +3,15 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ERROR_CODES, REJECTION_REASONS, type SseState } from '@irrigation/contract';
+import {
+  ERROR_CODES,
+  EVENTS_URL,
+  REJECTION_REASONS,
+  SYSTEM_URL,
+  tapClosePath,
+  tapOpenPath,
+  type SseState,
+} from '@irrigation/contract';
 import { DeviceConnection, SimulatedDevice } from '@irrigation/simulator/testing';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Backend } from './backend.js';
@@ -11,7 +19,6 @@ import { systemClock } from './clock.js';
 import type { Config } from './config.js';
 import { openDatabase } from './db/database.js';
 import { EventRepository } from './repositories/events.js';
-import { EVENTS_URL, SYSTEM_URL, TAPS_URL } from './routes/paths.js';
 import { TestBroker } from './testing/broker.js';
 import { SseClient } from './testing/sse-client.js';
 
@@ -133,7 +140,7 @@ it('opens a tap, shows it on SSE with its end time, and the device closes it whe
   startDevice();
   await activate(running);
 
-  const opened = await send(running.url, 'POST', `${TAPS_URL}/1/open`, { durationSec: 2 });
+  const opened = await send(running.url, 'POST', tapOpenPath(1), { durationSec: 2 });
   expect(opened.status).toBe(202);
 
   await vi.waitFor(() => {
@@ -154,12 +161,12 @@ it('closes an open tap on request', async () => {
   const running = await startBackend();
   const { device } = startDevice();
   await activate(running);
-  await send(running.url, 'POST', `${TAPS_URL}/1/open`, { durationSec: 600 });
+  await send(running.url, 'POST', tapOpenPath(1), { durationSec: 600 });
   await vi.waitFor(() => {
     expect(tap(running.live.latest, 1)?.open).toBe(true);
   }, WAIT);
 
-  expect(await send(running.url, 'POST', `${TAPS_URL}/1/close`)).toMatchObject({ status: 202 });
+  expect(await send(running.url, 'POST', tapClosePath(1))).toMatchObject({ status: 202 });
 
   await vi.waitFor(() => {
     expect(tap(running.live.latest, 1)?.open).toBe(false);
@@ -172,7 +179,7 @@ it('passes a rejection from the device to SSE with the same commandId, and logs 
   startDevice(60); // Lower than the backend's max, so only the device refuses.
   await activate(running);
 
-  const opened = await send(running.url, 'POST', `${TAPS_URL}/1/open`, { durationSec: 120 });
+  const opened = await send(running.url, 'POST', tapOpenPath(1), { durationSec: 120 });
   expect(opened.status).toBe(202);
   const { commandId } = opened.body as { commandId: string };
 
@@ -212,8 +219,8 @@ it('goes offline on the Last Will and then refuses commands with DEVICE_OFFLINE'
   }, WAIT);
   const offline = { status: 409, body: { error: ERROR_CODES.DEVICE_OFFLINE } };
   const { url } = running;
-  expect(await send(url, 'POST', `${TAPS_URL}/1/open`, { durationSec: 60 })).toMatchObject(offline);
-  expect(await send(url, 'POST', `${TAPS_URL}/1/close`)).toMatchObject(offline);
+  expect(await send(url, 'POST', tapOpenPath(1), { durationSec: 60 })).toMatchObject(offline);
+  expect(await send(url, 'POST', tapClosePath(1))).toMatchObject(offline);
   expect(await send(url, 'PUT', SYSTEM_URL, { active: false })).toMatchObject(offline);
 });
 
@@ -234,7 +241,7 @@ it('counts a silent device as offline, though the broker still says it is online
   }, WAIT);
   const offline = { status: 409, body: { error: ERROR_CODES.DEVICE_OFFLINE } };
   const { url } = second;
-  expect(await send(url, 'POST', `${TAPS_URL}/1/open`, { durationSec: 60 })).toMatchObject(offline);
+  expect(await send(url, 'POST', tapOpenPath(1), { durationSec: 60 })).toMatchObject(offline);
 });
 
 it('publishes the saved mode again after the broker lost it', async () => {
@@ -257,7 +264,7 @@ it('after a backend restart, the open tap has no end time until the device repor
   const first = await startBackend();
   startDevice();
   await activate(first);
-  await send(first.url, 'POST', `${TAPS_URL}/1/open`, { durationSec: 600 });
+  await send(first.url, 'POST', tapOpenPath(1), { durationSec: 600 });
   await vi.waitFor(() => {
     expect(tap(first.live.latest, 1)?.endsAt).toBeDefined();
   }, WAIT);

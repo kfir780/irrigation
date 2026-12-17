@@ -1,8 +1,7 @@
 import { Readable } from 'node:stream';
-import { SSE_EVENTS, SSE_PING_INTERVAL_SEC, type SsePing } from '@irrigation/contract';
+import { EVENTS_URL, SSE_EVENTS, SSE_PING_INTERVAL_SEC, type SsePing } from '@irrigation/contract';
 import type { App } from '../app.js';
 import type { LiveEvent, LiveUpdates } from '../services/live.js';
-import { EVENTS_URL } from './paths.js';
 
 interface PingEvent {
   readonly event: typeof SSE_EVENTS.ping;
