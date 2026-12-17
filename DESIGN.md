@@ -62,6 +62,11 @@ Wiring from the house to the valves already exists.
 - Home network only. No authentication: all household members are trusted.
 - Remote access, if wanted later: VPN (e.g. Tailscale). It does not change the architecture.
 
+### Web app
+
+- **Hebrew, right-to-left**, from the start. One language: all text is in one file (`apps/web/src/text/strings.ts`), so another could be added later.
+- Designed for a phone first and for non-technical users: plain words, large touch targets, and no state shown by color alone.
+
 ## 3. Architecture
 
 ```
@@ -276,19 +281,19 @@ for each enabled schedule:
 
 ## 8. Tech stack
 
-| Area       | Choice                                                                                                                |
-| ---------- | --------------------------------------------------------------------------------------------------------------------- |
-| Runtime    | Node 24 LTS, TypeScript, pnpm workspaces                                                                              |
-| Backend    | Fastify + `fastify-type-provider-zod`                                                                                 |
-| Validation | zod, shared in `packages/contract`                                                                                    |
-| DB         | SQLite (`better-sqlite3`) + Drizzle (queries, migrations)                                                             |
-| MQTT       | Mosquitto broker, `mqtt` (mqtt.js) client                                                                             |
-| Time       | Luxon                                                                                                                 |
-| Web        | React + Vite (PWA later)                                                                                              |
-| Firmware   | PlatformIO, Arduino framework, C++, **esp-mqtt** (QoS 1 publish; PubSubClient can only publish at QoS 0), ArduinoJson |
-| Tests      | Vitest; Fastify `inject()` for API tests                                                                              |
-| Deploy     | Docker Compose on Raspberry Pi OS 64-bit                                                                              |
-| CI         | GitHub Actions: tests + ARM64 image build                                                                             |
+| Area       | Choice                                                                                                                      |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Runtime    | Node 24 LTS, TypeScript, pnpm workspaces                                                                                    |
+| Backend    | Fastify + `fastify-type-provider-zod`                                                                                       |
+| Validation | zod, shared in `packages/contract`                                                                                          |
+| DB         | SQLite (`better-sqlite3`) + Drizzle (queries, migrations)                                                                   |
+| MQTT       | Mosquitto broker, `mqtt` (mqtt.js) client                                                                                   |
+| Time       | Luxon                                                                                                                       |
+| Web        | React + Vite, MUI (with its RTL setup), TanStack Query for taps and schedules; live state from SSE in a reducer (PWA later) |
+| Firmware   | PlatformIO, Arduino framework, C++, **esp-mqtt** (QoS 1 publish; PubSubClient can only publish at QoS 0), ArduinoJson       |
+| Tests      | Vitest; Fastify `inject()` for API tests                                                                                    |
+| Deploy     | Docker Compose on Raspberry Pi OS 64-bit                                                                                    |
+| CI         | GitHub Actions: tests + ARM64 image build                                                                                   |
 
 ## 9. Repo structure
 

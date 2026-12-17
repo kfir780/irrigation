@@ -7,7 +7,11 @@ export default defineConfig({
   plugins: [react()],
   test: {
     name: 'web',
-    environment: 'node',
+    environment: 'jsdom',
+    setupFiles: ['./src/testing/setup.ts'],
     exclude: unitTestExclude,
+    // Without this, MUI loads another build of Emotion than our code does, and so does not see
+    // the right-to-left cache of AppTheme.
+    server: { deps: { inline: [/@mui\//, /@emotion\//] } },
   },
 });
