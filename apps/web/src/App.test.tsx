@@ -190,10 +190,13 @@ describe('the switch of the system', () => {
 describe('the button of a tap', () => {
   const card = (name = 'דשא') => screen.getByRole('listitem', { name });
   const button = (name: string) => within(card()).getByRole<HTMLButtonElement>('button', { name });
-  /** The only button on the card: its text, and whether it can be used. */
-  const onlyButton = () => {
+  /** The only button on the card besides the pencil: its text, and whether it can be used. */
+  const mainButton = () => {
     const buttons = within(card()).getAllByRole<HTMLButtonElement>('button');
-    return buttons.map(({ textContent, disabled }) => [textContent, !disabled]);
+    const pencil = button(strings.rename);
+    return buttons
+      .filter((one) => one !== pencil)
+      .map(({ textContent, disabled }) => [textContent, !disabled]);
   };
   const water = async () => {
     await click(button(strings.water));
@@ -205,10 +208,10 @@ describe('the button of a tap', () => {
     receive();
     await water();
     expect(openTap).toHaveBeenCalledExactlyOnceWith(1, 600);
-    expect(onlyButton()).toEqual([[strings.tapOpening, false]]);
+    expect(mainButton()).toEqual([[strings.tapOpening, false]]);
     expect(card().textContent).toContain(strings.tapClosed);
     receiveTap({ source: 'manual', endsAt: '2026-12-17T16:40:00.000Z' });
-    expect(onlyButton()).toEqual([[strings.stop, true]]);
+    expect(mainButton()).toEqual([[strings.stop, true]]);
     expect(card().textContent).toContain(strings.wateringUntil('18:40', 10));
   });
 
@@ -216,29 +219,29 @@ describe('the button of a tap', () => {
     receiveTap({ source: 'schedule' });
     await click(button(strings.stop));
     expect(closeTap).toHaveBeenCalledExactlyOnceWith(1);
-    expect(onlyButton()).toEqual([[strings.tapClosing, false]]);
+    expect(mainButton()).toEqual([[strings.tapClosing, false]]);
     receive();
-    expect(onlyButton()).toEqual([[strings.water, true]]);
+    expect(mainButton()).toEqual([[strings.water, true]]);
   });
 
   it('cannot be used while the device is offline or the connection is lost', () => {
     receive({ online: false });
-    expect(onlyButton()).toEqual([[strings.water, false]]);
+    expect(mainButton()).toEqual([[strings.water, false]]);
     receiveTap({}, false);
-    expect(onlyButton()).toEqual([[strings.stop, false]]);
+    expect(mainButton()).toEqual([[strings.stop, false]]);
     receive();
-    expect(onlyButton()).toEqual([[strings.water, true]]);
+    expect(mainButton()).toEqual([[strings.water, true]]);
     act(() => {
       sources.latest.fail();
     });
-    expect(onlyButton()).toEqual([[strings.water, false]]);
+    expect(mainButton()).toEqual([[strings.water, false]]);
   });
 
   it('still stops, but does not water, while the system is off', () => {
     receive({ active: false });
-    expect(onlyButton()).toEqual([[strings.water, false]]);
+    expect(mainButton()).toEqual([[strings.water, false]]);
     receive({ active: false, taps: [{ tapId: 1, name: 'דשא', open: true }] });
-    expect(onlyButton()).toEqual([[strings.stop, true]]);
+    expect(mainButton()).toEqual([[strings.stop, true]]);
   });
 
   it('says why the backend refused, until the user hides it', async () => {

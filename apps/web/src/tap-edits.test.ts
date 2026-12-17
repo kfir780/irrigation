@@ -29,7 +29,7 @@ async function receive(changes: Partial<SseState> = {}): Promise<void> {
   await settle();
 }
 
-beforeEach(async () => {
+beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   taps = [{ id: 1, name: 'דשא' }];
   schedules = [schedule({ id: 1 }), schedule({ id: 2, startTime: '20:00' })];
@@ -37,8 +37,16 @@ beforeEach(async () => {
   listSchedules.mockReset().mockImplementation(() => Promise.resolve(schedules));
   renameTap.mockReset();
   setScheduleEnabled.mockReset();
+});
+afterEach(() => {
+  window.location.hash = '';
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+async function open(hash: string): Promise<void> {
   sources = new FakeLiveSources();
-  window.location.hash = '#/taps/1';
+  window.location.hash = hash;
   renderApp(
     sources,
     { openTap: noCommand, closeTap: noCommand, setActive: noCommand },
@@ -48,25 +56,28 @@ beforeEach(async () => {
   await receive();
   listTaps.mockClear();
   listSchedules.mockClear();
-});
-afterEach(() => {
-  window.location.hash = '';
-  vi.restoreAllMocks();
-  vi.useRealTimers();
-});
+}
 
 describe('renaming a tap', () => {
-  const title = () => screen.getByRole('heading', { level: 1, hidden: true }).textContent;
+  beforeEach(() => open('#/'));
+
+  const card = (name: string) => screen.getByRole('listitem', { name });
   const dialog = () => screen.queryByRole('dialog');
   const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: strings.tapName });
   const saveButton = () => screen.getByRole<HTMLButtonElement>('button', { name: strings.save });
 
   function openForm(): void {
-    fireEvent.click(screen.getByRole('button', { name: strings.rename }));
+    fireEvent.click(within(card('דשא')).getByRole('button', { name: strings.rename }));
   }
   function type(value: string): void {
     fireEvent.change(field(), { target: { value } });
   }
+
+  it('says what the pencil does when the mouse is on it', async () => {
+    fireEvent.mouseOver(within(card('דשא')).getByRole('button', { name: strings.rename }));
+    await settle(1_000);
+    expect(screen.getByRole('tooltip').textContent).toBe(strings.rename);
+  });
 
   it('saves the trimmed name, then closes and shows it', async () => {
     renameTap.mockImplementation((id, name) => {
@@ -85,7 +96,8 @@ describe('renaming a tap', () => {
         tap.tapId === 1 ? { ...tap, name: 'דשא אחורי' } : tap,
       ),
     });
-    expect(title()).toBe('דשא אחורי');
+    expect(card('דשא אחורי')).toBeDefined();
+    expect(card('Roses')).toBeDefined();
     // The answer and SSE have the new name, so there is nothing to load.
     expect(listTaps).not.toHaveBeenCalled();
     expect(listSchedules).not.toHaveBeenCalled();
@@ -111,6 +123,12 @@ describe('renaming a tap', () => {
     expect(renameTap).not.toHaveBeenCalled();
   });
 
+  it('also works while the ESP32 is offline', async () => {
+    await receive({ online: false });
+    openForm();
+    expect(dialog()).not.toBeNull();
+  });
+
   it('stays open with the typed name if it fails, and can try again', async () => {
     renameTap.mockRejectedValueOnce(new ApiError('INTERNAL_ERROR', 'Oops'));
     openForm();
@@ -129,6 +147,8 @@ describe('renaming a tap', () => {
 });
 
 describe('switching a schedule on or off', () => {
+  beforeEach(() => open('#/taps/1'));
+
   const card = (index: number) => {
     const item = screen.getAllByRole('listitem')[index];
     if (!item) throw new Error(`No schedule ${String(index)}`);

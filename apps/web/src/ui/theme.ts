@@ -18,6 +18,9 @@ export const theme = createTheme(
       MuiButton: {
         styleOverrides: { root: { minHeight: TOUCH_TARGET_PX } },
       },
+      MuiIconButton: {
+        styleOverrides: { root: { minWidth: TOUCH_TARGET_PX, minHeight: TOUCH_TARGET_PX } },
+      },
     },
   },
   heIL,

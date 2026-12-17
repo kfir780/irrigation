@@ -1,8 +1,10 @@
 import { SECONDS_PER_MINUTE, type SseTapState } from '@irrigation/contract';
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import CardActions from '@mui/material/CardActions';
 import CardContent from '@mui/material/CardContent';
+import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useId, useState } from 'react';
 import type { Command } from '../commands/command.ts';
@@ -12,6 +14,7 @@ import type { NextRun } from '../schedules/next-run.ts';
 import { strings } from '../text/strings.ts';
 import { formatDayAndTime, formatTime, minutesUntil } from '../time/format.ts';
 import { FailureAlert } from './FailureAlert.tsx';
+import { RenameTap } from './RenameTap.tsx';
 import { WaterSheet } from './WaterSheet.tsx';
 
 interface TapCardProps {
@@ -70,13 +73,14 @@ function TapButton({
 }
 
 /**
- * One tap, as the ESP32 last reported it, with one button: water or stop. A list item: use it
- * inside a list.
+ * One tap, as the ESP32 last reported it, with one main button: water or stop. A list item: use
+ * it inside a list.
  */
 export function TapCard(props: TapCardProps) {
   const { tap, now, current, systemActive, nextRun, command, actions } = props;
   const [choosing, setChoosing] = useState(false);
   const nameId = useId();
+  const opacity = current ? 1 : 0.7;
   const closeSheet = () => {
     setChoosing(false);
   };
@@ -87,33 +91,47 @@ export function TapCard(props: TapCardProps) {
       aria-labelledby={nameId}
       sx={{ borderWidth: 2, borderColor: tap.open ? 'primary.main' : 'divider' }}
     >
-      <CardContent sx={{ opacity: current ? 1 : 0.7 }}>
-        <Typography id={nameId} variant="h6" component="h2" sx={{ overflowWrap: 'anywhere' }}>
-          {/* A name can be in Hebrew or English; bdi keeps it from mixing up the text around it. */}
-          <bdi>{tap.name}</bdi>
-        </Typography>
-        <Typography
-          sx={{
-            color: tap.open ? 'primary.main' : 'text.secondary',
-            fontWeight: tap.open ? 'bold' : 'normal',
-          }}
-        >
-          {describeState(props)}
-        </Typography>
-        {tap.open && tap.source && (
-          <Typography variant="body2" color="textSecondary">
-            {tap.source === 'schedule' ? strings.openedBySchedule : strings.openedManually}
+      <CardContent>
+        <Stack direction="row" sx={{ alignItems: 'center' }}>
+          <Typography
+            id={nameId}
+            variant="h6"
+            component="h2"
+            sx={{ overflowWrap: 'anywhere', minWidth: 0, opacity }}
+          >
+            {/* A name can be in Hebrew or English; bdi keeps it from mixing up the text around it. */}
+            <bdi>{tap.name}</bdi>
           </Typography>
-        )}
-        {/* While the system is off, the next run would be skipped. */}
-        {nextRun && systemActive && (
-          <Typography variant="body2" color="textSecondary">
-            {strings.nextRun(
-              formatDayAndTime(nextRun.at, now),
-              nextRun.durationSec / SECONDS_PER_MINUTE,
-            )}
+          {/* Not faded: a tap can also be renamed while the ESP32 is offline. The margins keep the
+              large touch area from making the row higher and the gap wider. */}
+          <Box sx={{ flexShrink: 0, marginBlock: -1.5, marginInlineStart: -1 }}>
+            <RenameTap tapId={tap.tapId} name={tap.name} nameId={nameId} />
+          </Box>
+        </Stack>
+        <Box sx={{ opacity }}>
+          <Typography
+            sx={{
+              color: tap.open ? 'primary.main' : 'text.secondary',
+              fontWeight: tap.open ? 'bold' : 'normal',
+            }}
+          >
+            {describeState(props)}
           </Typography>
-        )}
+          {tap.open && tap.source && (
+            <Typography variant="body2" color="textSecondary">
+              {tap.source === 'schedule' ? strings.openedBySchedule : strings.openedManually}
+            </Typography>
+          )}
+          {/* While the system is off, the next run would be skipped. */}
+          {nextRun && systemActive && (
+            <Typography variant="body2" color="textSecondary">
+              {strings.nextRun(
+                formatDayAndTime(nextRun.at, now),
+                nextRun.durationSec / SECONDS_PER_MINUTE,
+              )}
+            </Typography>
+          )}
+        </Box>
       </CardContent>
       <FailureAlert
         command={command}
