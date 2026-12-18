@@ -122,19 +122,23 @@ jobs:
             type=raw,value=latest
             type=sha
 
-      # Built and checked again here, so the image that is pushed is the one that was checked.
-      # The layers come from the cache of the `image` job, so this is fast.
+      # Built once with its final tags and labels, then checked, then pushed as it is: the image
+      # that is pushed is the one that was checked. The layers come from the `image` job's cache.
       - name: Build (linux/arm64)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/arm64
           load: true
-          tags: irrigation-backend:publish
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
 
+      # Both tags name the same image, so checking one checks it.
       - name: Check the image (no secrets, not root)
-        run: docker/check-image.sh irrigation-backend:publish
+        run: docker/check-image.sh "ghcr.io/${REPOSITORY_OWNER}/irrigation-backend:latest"
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -142,12 +146,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
+      - name: Push the checked image (latest and sha-<commit>)
+        run: docker push --all-tags "ghcr.io/${REPOSITORY_OWNER}/irrigation-backend"
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
