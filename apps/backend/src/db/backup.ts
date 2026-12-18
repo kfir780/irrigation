@@ -1,4 +1,4 @@
-import { readdirSync, renameSync, rmSync } from 'node:fs';
+import { accessSync, constants, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import type { Clock } from '../clock.js';
@@ -47,6 +47,18 @@ export class DatabaseBackup {
     }
   }
 
+  /** Fails with a message that says what to fix, instead of SQLite's "unable to open". */
+  private checkFolder(): void {
+    try {
+      accessSync(this.dir, constants.W_OK);
+    } catch (error) {
+      throw new BackupError(
+        `Cannot write to ${this.dir}: it must exist and belong to the user the backend runs as (uid 1000)`,
+        { cause: error },
+      );
+    }
+  }
+
   /** Deletes the oldest backups beyond `kept`. Leaves every other file alone. */
   private prune(): string[] {
     const backups = readdirSync(this.dir)
@@ -59,6 +71,7 @@ export class DatabaseBackup {
 
   /** Writes a new backup, checks it, then deletes old ones. Returns the new file's path. */
   async run(): Promise<{ readonly file: string; readonly deleted: readonly string[] }> {
+    this.checkFolder();
     const file = join(this.dir, backupName(this.clock.now()));
     // Under another name until it is complete and checked, so a backup file is never half.
     const partial = `${file}.partial`;

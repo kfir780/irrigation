@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { SystemRepository } from '../repositories/system.js';
-import { DatabaseBackup } from './backup.js';
+import { BackupError, DatabaseBackup } from './backup.js';
 import { openDatabase, type Database } from './database.js';
 
 const clock = { now: () => new Date('2026-12-18T01:30:00.000Z') };
@@ -63,8 +63,9 @@ it('fails, and writes nothing, when the database does not exist', async () => {
   expect(readdirSync(backupDir)).toEqual([]);
 });
 
-it('fails, and leaves no partial file, when it cannot write the backup', async () => {
+it('says what to fix, and writes nothing, when the backup folder is missing', async () => {
   const backup = new DatabaseBackup(dbPath, join(backupDir, 'missing-folder'), clock);
-  await expect(backup.run()).rejects.toThrow();
+  await expect(backup.run()).rejects.toThrow(BackupError);
+  await expect(backup.run()).rejects.toThrow(/must exist and belong to .*uid 1000/);
   expect(readdirSync(backupDir)).toEqual([]);
 });
