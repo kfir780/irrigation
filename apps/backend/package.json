@@ -5,6 +5,10 @@
   "description": "API, scheduler, MQTT, SSE",
   "type": "module",
   "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "drizzle"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsx watch --conditions=source --env-file-if-exists=../../.env src/index.ts",

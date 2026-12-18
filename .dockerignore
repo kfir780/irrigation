@@ -1,0 +1,28 @@
+# Only what the image build needs is sent to Docker (an allow-list), so nothing else can end up
+# in the image, which is public. Rules further down win over earlier ones.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!tsconfig.json
+!vitest.shared.ts
+!packages/contract/
+!apps/backend/
+!apps/simulator/
+!apps/web/
+
+# Never, even inside the folders above: secrets, local data, build output.
+**/.env
+**/.env.*
+**/secrets.h
+**/data/
+**/backups/
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+**/node_modules/
+**/dist/
+**/coverage/
+**/*.tsbuildinfo
