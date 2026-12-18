@@ -72,9 +72,17 @@ on the Pi.
    iw dev wlan0 get power_save    # Power save: off
    ```
 
-3. **Clock.** The backend waits for a synced clock before it runs schedules (DESIGN.md §7). Check
-   that `timedatectl` says `System clock synchronized: yes` and that
-   `/run/systemd/timesync/synchronized` exists.
+3. **Clock.** The backend runs schedules only once `systemd-timesyncd` has synced the clock and
+   created `/run/systemd/timesync/synchronized` (DESIGN.md §7). Check both before the first start:
+
+   ```sh
+   timedatectl                                   # System clock synchronized: yes
+   ls /run/systemd/timesync/synchronized
+   ```
+
+   If the file is missing, fix this first (`systemctl status systemd-timesyncd`). Otherwise the
+   backend starts but never runs a schedule: it waits safely, without watering, and repeats a
+   `waiting for the clock to be synced` warning in its log every 10 minutes.
 4. **Docker.** Install Docker Engine with the Compose plugin as described in Docker's own guide
    for Debian, then let your user run it and log in again:
 
