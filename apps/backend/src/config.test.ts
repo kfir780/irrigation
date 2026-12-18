@@ -75,6 +75,13 @@ describe('loadConfig', () => {
     }
   });
 
+  it('reads an absolute WEB_DIST_DIR, and rejects a relative one', () => {
+    expect(loadConfig(required).webDistDir).toBeUndefined();
+    expect(loadConfig({ ...required, WEB_DIST_DIR: '/app/web' }).webDistDir).toBe('/app/web');
+    expect(() => loadConfig({ ...required, WEB_DIST_DIR: 'web/dist' })).toThrow('WEB_DIST_DIR');
+    expect(() => loadConfig({ ...required, WEB_DIST_DIR: '' })).toThrow('WEB_DIST_DIR');
+  });
+
   it('lists every invalid variable in one clear message', () => {
     let caught: unknown;
     try {

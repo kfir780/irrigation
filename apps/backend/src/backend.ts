@@ -14,6 +14,7 @@ import { SentCommands } from './device/sent-commands.js';
 import { MqttTransport } from './device/transport.js';
 import { SystemRepository } from './repositories/system.js';
 import type { Scheduler } from './scheduler/scheduler.js';
+import { registerWebApp } from './web-app.js';
 
 /**
  * The whole backend, wired as in production: the app, the DB, MQTT and the scheduler.
@@ -63,6 +64,9 @@ export class Backend {
       mirror,
       gateway: this.gateway,
     }).scheduler;
+    if (config.webDistDir !== undefined) {
+      registerWebApp(this.app, config.webDistDir);
+    }
 
     // Runs on app.close(), after in-flight requests have finished.
     this.app.addHook('onClose', async () => {
