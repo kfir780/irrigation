@@ -372,14 +372,13 @@ irrigation/
 6. Bench test (relays, LEDs or multimeter instead of valves)
 7. Install on real valves, run alongside close monitoring
 
-**Status (December 2026):** steps 1 to 4 are done. They were tested with the simulator only, not yet on a Pi or with a real ESP32. Deployment on the Pi (§13) has no step of its own; it is suggested before step 5, so that the app can be used from a phone at home with the simulator. The owner has not decided this yet.
+**Status (December 2026):** steps 1 to 4 are done. They were tested with the simulator only, not yet on a Pi or with a real ESP32. Deployment on the Pi (§11, Deploy) is ready, done before step 5 so that the app can be used from a phone at home. It was tested in Docker on a PC, not yet on a real Pi.
 
 ## 13. Open items / later
 
 - Confirm valves are non-latching and normally closed.
 - Check whether the relay board is active-low, and how it is powered relative to the ESP32.
 - Final max schedule duration.
-- **Deploy on the Pi, still missing:** the ARM64 image push in CI (§8) and setup steps for the Pi in the README (hostname, Wi-Fi power saving, `.env`).
 - **RTC module (not in version 1):** after a power cut without internet, schedules wait until the internet is back (§7). An RTC module (e.g. DS3231) would fix that, but the backend would also have to accept it as a sign: `/sys/class/rtc/rtc0/hctosys` is 1 if the RTC set the clock at boot.
 - v2: log in the events history when the ESP32 goes silent (§4, Liveness) and when it is back online.
 - v2: `/history` screen, PWA install, remote access via VPN, OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.
