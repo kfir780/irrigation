@@ -54,6 +54,111 @@ restarts.
 If you change the username or password, restart all three. `docker compose -f
 docker-compose.dev.yml down -v` removes the stopped broker container.
 
+## Install on the Raspberry Pi
+
+The Pi runs Mosquitto and the backend with Docker Compose (DESIGN.md §11). The backend image
+comes from GitHub Container Registry, built by CI on every merge to `main`, so nothing is built
+on the Pi.
+
+1. **Operating system.** With Raspberry Pi Imager, install **Raspberry Pi OS Lite (64-bit)**. In
+   its settings, set the hostname to `irrigation`, create your user, turn on SSH and set the time
+   zone to `Asia/Jerusalem`. Phones and the ESP32 then find the Pi as `irrigation.local`.
+2. **Network.** Ethernet is preferred. On Wi-Fi, turn off power saving, a known cause of random
+   disconnects (the connection's name is shown by `nmcli connection show`):
+
+   ```sh
+   sudo nmcli connection modify "<connection name>" 802-11-wireless.powersave 2
+   sudo nmcli connection up "<connection name>"
+   iw dev wlan0 get power_save    # Power save: off
+   ```
+
+3. **Clock.** The backend runs schedules only once `systemd-timesyncd` has synced the clock and
+   created `/run/systemd/timesync/synchronized` (DESIGN.md §7). Check both before the first start:
+
+   ```sh
+   timedatectl                                   # System clock synchronized: yes
+   ls /run/systemd/timesync/synchronized
+   ```
+
+   If the file is missing, fix this first (`systemctl status systemd-timesyncd`). Otherwise the
+   backend starts but never runs a schedule: it waits safely, without watering, and repeats a
+   `waiting for the clock to be synced` warning in its log every 10 minutes.
+
+4. **Docker.** Install Docker Engine with the Compose plugin as described in Docker's own guide
+   for Debian, then let your user run it and log in again:
+
+   ```sh
+   sudo usermod -aG docker "$USER"
+   ```
+
+5. **Files and settings.**
+
+   ```sh
+   git clone https://github.com/kfir780/irrigation.git ~/irrigation
+   cd ~/irrigation
+   cp .env.example .env
+   chmod 600 .env
+   mkdir backups
+   ```
+
+   In `.env`, fill in the "Raspberry Pi" section: `MQTT_BACKEND_PASSWORD` and
+   `MQTT_ESP32_PASSWORD` (for example from `openssl rand -hex 24`). The ESP32 gets the
+   `MQTT_ESP32_*` username and password in `firmware/secrets.h`. The rest of `.env` is for
+   development and is not used here.
+
+   The backend runs as uid 1000 and writes the backups to `backups/`. If `id -u` does not print
+   1000, run `sudo chown 1000:1000 backups`.
+
+6. **Start.**
+
+   ```sh
+   docker compose pull
+   docker compose up -d
+   docker compose ps                     # backend: (healthy)
+   curl http://localhost/health          # "broker":"connected","clockSynced":true
+   ```
+
+   Then open <http://irrigation.local> on a phone on the home network. A new database starts
+   with the system off. Both containers start again by themselves after a reboot.
+
+7. **Daily backup.** A systemd timer backs up the database at 03:30 every night, to `backups/`
+   (the newest 14 are kept):
+
+   ```sh
+   sed "s|@DIR@|$PWD|" deploy/systemd/irrigation-backup.service \
+     | sudo tee /etc/systemd/system/irrigation-backup.service > /dev/null
+   sudo cp deploy/systemd/irrigation-backup.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now irrigation-backup.timer
+   sudo systemctl start irrigation-backup.service    # one backup now, to check
+   ls backups
+   ```
+
+## Update the Pi
+
+```sh
+cd ~/irrigation
+git pull                  # compose file, Mosquitto config, backup units
+docker compose pull       # the latest image from main
+docker compose up -d
+docker image prune -f     # remove the old image
+```
+
+If `git pull` changed a file in `deploy/systemd/`, install it again (step 7).
+
+- **Go back to an earlier build:** every image is also tagged `sha-<commit>` (7 characters).
+  Set `IMAGE_TAG=sha-1234abc` in `.env` and run `docker compose up -d`. Remove the line to follow
+  `latest` again.
+- **Logs:** `docker compose logs -f backend` (or `mosquitto`).
+- **Restore a backup** (this replaces the current database):
+
+  ```sh
+  docker compose stop backend
+  docker compose run --rm --no-deps backend sh -c \
+    'rm -f /data/irrigation.db-wal /data/irrigation.db-shm && cp /backups/<backup file> /data/irrigation.db'
+  docker compose start backend
+  ```
+
 ## Scripts
 
 | Command                 | What it does                                   |
