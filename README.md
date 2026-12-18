@@ -83,6 +83,7 @@ on the Pi.
    If the file is missing, fix this first (`systemctl status systemd-timesyncd`). Otherwise the
    backend starts but never runs a schedule: it waits safely, without watering, and repeats a
    `waiting for the clock to be synced` warning in its log every 10 minutes.
+
 4. **Docker.** Install Docker Engine with the Compose plugin as described in Docker's own guide
    for Debian, then let your user run it and log in again:
 
