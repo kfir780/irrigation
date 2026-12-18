@@ -1,0 +1,12 @@
+# Runs irrigation-backup.service once a day, in the Pi's local time.
+[Unit]
+Description=Back up the irrigation database every day
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+# A run missed while the Pi was off happens soon after the next boot.
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

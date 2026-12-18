@@ -1,0 +1,11 @@
+# Backs up the irrigation database (DESIGN.md §11). Started by irrigation-backup.timer.
+# Install: see the README ("Daily backup"); @DIR@ is replaced by the folder of docker-compose.yml.
+[Unit]
+Description=Back up the irrigation database
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/docker compose exec -T backend node dist/backup.js

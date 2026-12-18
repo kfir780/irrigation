@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig } from './config.js';
+import { ConfigError, loadBackupConfig, loadConfig } from './config.js';
 
 /** The variables without a default. */
 const required = {
@@ -94,5 +94,22 @@ describe('loadConfig', () => {
     expect(message).toMatch(/^Invalid configuration:/);
     expect(message).toContain('PORT');
     expect(message).toContain('LOG_LEVEL');
+  });
+});
+
+describe('loadBackupConfig', () => {
+  it('reads DB_PATH and an absolute BACKUP_DIR', () => {
+    expect(loadBackupConfig({ DB_PATH: '/data/irrigation.db', BACKUP_DIR: '/backups' })).toEqual({
+      dbPath: '/data/irrigation.db',
+      backupDir: '/backups',
+    });
+  });
+
+  it('requires both, and BACKUP_DIR absolute', () => {
+    expect(() => loadBackupConfig({ BACKUP_DIR: '/backups' })).toThrow('DB_PATH');
+    expect(() => loadBackupConfig({ DB_PATH: '/data/irrigation.db' })).toThrow('BACKUP_DIR');
+    expect(() =>
+      loadBackupConfig({ DB_PATH: '/data/irrigation.db', BACKUP_DIR: 'backups' }),
+    ).toThrow(ConfigError);
   });
 });

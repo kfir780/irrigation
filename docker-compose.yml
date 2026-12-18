@@ -42,8 +42,12 @@ services:
       MQTT_PASSWORD: ${MQTT_BACKEND_PASSWORD:?set it in .env}
       # The file appears once systemd-timesyncd has synced the clock (DESIGN.md §7).
       CLOCK_SYNC_FILE: /run/systemd/timesync/synchronized
+      # For `node dist/backup.js`, run daily by deploy/systemd/irrigation-backup.timer.
+      BACKUP_DIR: /backups
     volumes:
       - backend-data:/data # The SQLite database.
+      # Daily backups, on the Pi (create it before the first start: see the README).
+      - ./backups:/backups
       # The folder, not the file: the file does not exist until the clock is synced, and Docker
       # would create a directory in its place, which would count as synced.
       - ${CLOCK_SYNC_DIR:-/run/systemd/timesync}:/run/systemd/timesync:ro
