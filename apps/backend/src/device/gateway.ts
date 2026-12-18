@@ -54,6 +54,7 @@ function parseJson(text: string): unknown {
 /** Talks to the ESP32: keeps the mirror up to date and sends commands. */
 export class DeviceGateway {
   private readonly listeners: DeviceListener[] = [];
+  private brokerConnected = false;
 
   constructor(
     private readonly transport: Transport,
@@ -165,6 +166,10 @@ export class DeviceGateway {
     }
   }
 
+  isBrokerConnected(): boolean {
+    return this.brokerConnected;
+  }
+
   addListener(listener: DeviceListener): void {
     this.listeners.push(listener);
   }
@@ -200,10 +205,12 @@ export class DeviceGateway {
     });
     this.transport.start(DEVICE_TOPICS, {
       connected: () => {
+        this.brokerConnected = true;
         this.sendActive();
         this.requestReport();
       },
       disconnected: () => {
+        this.brokerConnected = false;
         this.liveness.stop();
         this.mirror.brokerLost();
         this.notifyStateChanged();

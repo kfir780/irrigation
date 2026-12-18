@@ -10,12 +10,14 @@ import { ScheduleRepository } from './repositories/schedules.js';
 import { SystemRepository } from './repositories/system.js';
 import { TapRepository } from './repositories/taps.js';
 import { registerCommandRoutes } from './routes/commands.js';
+import { registerHealthRoutes } from './routes/health.js';
 import { registerLiveRoutes } from './routes/live.js';
 import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerTapRoutes } from './routes/taps.js';
 import { Scheduler } from './scheduler/scheduler.js';
 import { CommandService } from './services/commands.js';
 import { EventLog } from './services/event-log.js';
+import { HealthService } from './services/health.js';
 import { LiveUpdates } from './services/live.js';
 import { ScheduleService } from './services/schedules.js';
 import { TapOpener } from './services/tap-opener.js';
@@ -72,5 +74,6 @@ export function registerApi(
   registerScheduleRoutes(app, new ScheduleService(taps, schedules, events, clock, clockSync));
   registerCommandRoutes(app, new CommandService(taps, system, mirror, gateway, opener));
   registerLiveRoutes(app, live);
+  registerHealthRoutes(app, new HealthService(gateway, clockSync));
   return { scheduler };
 }
