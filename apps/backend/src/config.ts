@@ -31,6 +31,12 @@ const envSchema = z.object({
   WEB_DIST_DIR: z.string().refine(isAbsolute, { error: 'must be an absolute path' }).optional(),
 });
 
+/** Environment variables read by the backup command (`dist/backup.js`). */
+const backupEnvSchema = z.object({
+  DB_PATH: z.string().min(1),
+  BACKUP_DIR: z.string().refine(isAbsolute, { error: 'must be an absolute path' }),
+});
+
 export interface Config {
   readonly port: number;
   readonly host: string;
@@ -49,19 +55,28 @@ export class ConfigError extends Error {
   override readonly name = 'ConfigError';
 }
 
-/**
- * Validate the environment once at startup. Throws a ConfigError that lists
- * every invalid variable, so the process can fail fast with a clear message.
- */
-export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
-  const result = envSchema.safeParse(env);
+export interface BackupConfig {
+  readonly dbPath: string;
+  readonly backupDir: string;
+}
+
+function parseEnv<T>(schema: z.ZodType<T>, env: Readonly<Record<string, string | undefined>>): T {
+  const result = schema.safeParse(env);
   if (!result.success) {
     const problems = result.error.issues.map(
       (issue) => `  ${issue.path.join('.') || '(root)'}: ${issue.message}`,
     );
     throw new ConfigError(`Invalid configuration:\n${problems.join('\n')}`);
   }
-  const { data } = result;
+  return result.data;
+}
+
+/**
+ * Validate the environment once at startup. Throws a ConfigError that lists
+ * every invalid variable, so the process can fail fast with a clear message.
+ */
+export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
+  const data = parseEnv(envSchema, env);
   return {
     port: data.PORT,
     host: data.HOST,
@@ -73,4 +88,10 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     clockSyncFile: data.CLOCK_SYNC_FILE === NO_CLOCK_CHECK ? undefined : data.CLOCK_SYNC_FILE,
     webDistDir: data.WEB_DIST_DIR,
   };
+}
+
+/** For the backup command: the same DB_PATH as the backend, and where to write. */
+export function loadBackupConfig(env: Readonly<Record<string, string | undefined>>): BackupConfig {
+  const data = parseEnv(backupEnvSchema, env);
+  return { dbPath: data.DB_PATH, backupDir: data.BACKUP_DIR };
 }

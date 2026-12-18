@@ -343,7 +343,7 @@ irrigation/
 
 ## 11. Operations
 
-- Daily backup of the SQLite file off the Pi. Use SQLite's backup (`.backup` or `VACUUM INTO`), not a plain file copy: in WAL mode recent changes may still be in the `-wal` file.
+- **Daily backup** of the SQLite database, kept **on the Pi** in `backups/` next to `docker-compose.yml` (owner decision: no copy off the Pi in version 1). A systemd timer on the Pi (`deploy/systemd/irrigation-backup.timer`, `Persistent=true`, so a run missed while the Pi was off happens at the next boot) runs `node dist/backup.js` in the backend container. It uses SQLite's online backup, not a plain file copy: in WAL mode recent changes may still be in the `-wal` file. Each backup is one file (`irrigation-<UTC time>.db`, switched out of WAL mode), passes `integrity_check`, and is written under another name until it is complete. The newest 14 are kept.
 - Pi power supply: use a solid 5V/3A adapter; undervoltage causes random reboots.
 - Pi network: **Ethernet preferred**, Wi-Fi supported. With Wi-Fi, deployment disables Wi-Fi power saving on the Pi (a known cause of random disconnects).
 - The Pi is reached by hostname over mDNS (e.g. `irrigation.local`), never a fixed IP: the ESP32 finds the broker this way, and browsers open the web app this way.
@@ -379,7 +379,7 @@ irrigation/
 - Confirm valves are non-latching and normally closed.
 - Check whether the relay board is active-low, and how it is powered relative to the ESP32.
 - Final max schedule duration.
-- **Deploy on the Pi, still missing:** the ARM64 image build and push in CI (§8), the daily backup (§11), and setup steps for the Pi in the README (hostname, Wi-Fi power saving, `.env`).
+- **Deploy on the Pi, still missing:** the ARM64 image push in CI (§8) and setup steps for the Pi in the README (hostname, Wi-Fi power saving, `.env`).
 - **RTC module (not in version 1):** after a power cut without internet, schedules wait until the internet is back (§7). An RTC module (e.g. DS3231) would fix that, but the backend would also have to accept it as a sign: `/sys/class/rtc/rtc0/hctosys` is 1 if the RTC set the clock at boot.
 - v2: log in the events history when the ESP32 goes silent (§4, Liveness) and when it is back online.
 - v2: `/history` screen, PWA install, remote access via VPN, OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.

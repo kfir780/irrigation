@@ -14,7 +14,8 @@ coverage/
 !.env.example
 firmware/secrets.h
 
-# SQLite database
+# SQLite database and its backups on the Pi
+backups/
 *.db
 *.db-journal
 *.db-wal
