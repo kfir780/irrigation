@@ -1,0 +1,54 @@
+# The irrigation system on the Raspberry Pi (DESIGN.md §11). See the README for installing and
+# updating. Every value comes from .env next to this file (see .env.example, "Raspberry Pi").
+name: irrigation
+
+# The Pi runs from an SD card: unbounded logs would fill and wear it.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+services:
+  mosquitto:
+    # Keep this version the same in development, integration tests and on the Pi.
+    image: eclipse-mosquitto:2.1.4-alpine
+    restart: unless-stopped
+    ports:
+      - '1883:1883' # On the home network, for the ESP32.
+    environment:
+      MQTT_BACKEND_USERNAME: ${MQTT_BACKEND_USERNAME:?set it in .env}
+      MQTT_BACKEND_PASSWORD: ${MQTT_BACKEND_PASSWORD:?set it in .env}
+      MQTT_ESP32_USERNAME: ${MQTT_ESP32_USERNAME:?set it in .env}
+      MQTT_ESP32_PASSWORD: ${MQTT_ESP32_PASSWORD:?set it in .env}
+    volumes:
+      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./docker/mosquitto/start.sh:/start.sh:ro
+      - mosquitto-data:/mosquitto/data # Retained messages.
+    command: ['sh', '/start.sh']
+    logging: *logging
+
+  backend:
+    image: ghcr.io/kfir780/irrigation-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      - mosquitto # Only the start order: the backend reconnects by itself.
+    ports:
+      - '80:8080' # The web app and the API: http://irrigation.local
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MQTT_URL: mqtt://mosquitto:1883
+      MQTT_USERNAME: ${MQTT_BACKEND_USERNAME:?set it in .env}
+      MQTT_PASSWORD: ${MQTT_BACKEND_PASSWORD:?set it in .env}
+      # The file appears once systemd-timesyncd has synced the clock (DESIGN.md §7).
+      CLOCK_SYNC_FILE: /run/systemd/timesync/synchronized
+    volumes:
+      - backend-data:/data # The SQLite database.
+      # The folder, not the file: the file does not exist until the clock is synced, and Docker
+      # would create a directory in its place, which would count as synced.
+      - ${CLOCK_SYNC_DIR:-/run/systemd/timesync}:/run/systemd/timesync:ro
+    logging: *logging
+
+volumes:
+  mosquitto-data:
+  backend-data:

@@ -1,6 +1,8 @@
 import type { FastifyBaseLogger } from 'fastify';
 
 export const CLOCK_CHECK_INTERVAL_MS = 5_000;
+/** While waiting, the warning is repeated this often, so it is not lost among other log lines. */
+export const CLOCK_WAIT_REMINDER_MS = 10 * 60_000;
 
 /**
  * Whether the computer's clock can be trusted (DESIGN.md §7). The Pi has no battery for its
@@ -9,12 +11,22 @@ export const CLOCK_CHECK_INTERVAL_MS = 5_000;
 export class ClockSync {
   private synced = false;
   private timer: NodeJS.Timeout | undefined;
+  private waitedMs = 0;
   private readonly listeners: (() => void)[] = [];
 
+  /** `waitingFor` says in the log what the check waits for, e.g. which file. */
   constructor(
     private readonly check: () => boolean,
     private readonly log: FastifyBaseLogger,
+    private readonly waitingFor = 'the clock check',
   ) {}
+
+  private warnWaiting(): void {
+    this.log.warn(
+      { waitingFor: this.waitingFor, waitedSec: this.waitedMs / 1000 },
+      'waiting for the clock to be synced: schedules do not run and cannot be changed',
+    );
+  }
 
   private notify(): void {
     for (const listener of this.listeners) {
@@ -27,7 +39,11 @@ export class ClockSync {
   }
 
   private checkAgain(): void {
-    if (!this.check()) return;
+    this.waitedMs += CLOCK_CHECK_INTERVAL_MS;
+    if (!this.check()) {
+      if (this.waitedMs % CLOCK_WAIT_REMINDER_MS === 0) this.warnWaiting();
+      return;
+    }
     this.stop();
     this.synced = true;
     this.log.info('clock synced');
@@ -50,7 +66,7 @@ export class ClockSync {
   start(): void {
     this.synced = this.check();
     if (this.synced) return;
-    this.log.warn('waiting for the clock to be synced: schedules do not run and cannot be changed');
+    this.warnWaiting();
     this.timer = setInterval(() => {
       this.checkAgain();
     }, CLOCK_CHECK_INTERVAL_MS);

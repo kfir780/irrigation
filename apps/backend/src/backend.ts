@@ -38,6 +38,7 @@ export class Backend {
     this.clockSync = new ClockSync(
       () => clockSyncFile === undefined || existsSync(clockSyncFile),
       this.app.log,
+      `the file ${String(clockSyncFile)}, which the time service creates once the clock is synced`,
     );
 
     const transport = new MqttTransport(config, this.app.log);

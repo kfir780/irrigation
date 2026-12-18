@@ -1,15 +1,18 @@
 import Fastify from 'fastify';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { CLOCK_CHECK_INTERVAL_MS, ClockSync } from './clock-sync.js';
+import { CLOCK_CHECK_INTERVAL_MS, CLOCK_WAIT_REMINDER_MS, ClockSync } from './clock-sync.js';
 
 let fileExists: boolean;
 let clockSync: ClockSync;
+let warn: ReturnType<typeof vi.spyOn>;
 const synced = vi.fn();
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   synced.mockReset();
   fileExists = false;
-  clockSync = new ClockSync(() => fileExists, Fastify({ logger: false }).log);
+  const { log } = Fastify({ logger: false });
+  warn = vi.spyOn(log, 'warn');
+  clockSync = new ClockSync(() => fileExists, log, 'the file /run/synchronized');
   clockSync.onSynced(synced);
 });
 afterEach(() => {
@@ -63,4 +66,26 @@ it('stops checking on shutdown', () => {
   clockSync.start();
   clockSync.stop();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('says what it waits for, and says it again every 10 minutes until the clock is synced', () => {
+  clockSync.start();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn).toHaveBeenLastCalledWith(
+    { waitingFor: 'the file /run/synchronized', waitedSec: 0 },
+    expect.stringContaining('waiting for the clock to be synced'),
+  );
+
+  vi.advanceTimersByTime(CLOCK_WAIT_REMINDER_MS - CLOCK_CHECK_INTERVAL_MS);
+  expect(warn).toHaveBeenCalledTimes(1);
+  nextCheck();
+  expect(warn).toHaveBeenCalledTimes(2);
+  expect(warn).toHaveBeenLastCalledWith(
+    { waitingFor: 'the file /run/synchronized', waitedSec: 600 },
+    expect.any(String),
+  );
+
+  fileExists = true;
+  vi.advanceTimersByTime(CLOCK_WAIT_REMINDER_MS);
+  expect(warn).toHaveBeenCalledTimes(2);
 });

@@ -349,6 +349,19 @@ irrigation/
 - The Pi is reached by hostname over mDNS (e.g. `irrigation.local`), never a fixed IP: the ESP32 finds the broker this way, and browsers open the web app this way.
 - Before cutover: label the old computer's wiring and keep it as a fallback; check each valve's manual override.
 
+### Deploy (`docker-compose.yml`)
+
+- Two containers, both `restart: unless-stopped`, with Docker log rotation (`json-file`, `max-size: 10m`, `max-file: 3`), since the Pi runs from an SD card and unbounded logs would fill and wear it.
+- **mosquitto:** `eclipse-mosquitto:2.1.4-alpine`, the same image as development and tests. Persistence on (`persistence true`, saved every 5 minutes and on a clean stop) on a named volume, so retained messages survive a broker restart. Port 1883 on the home network, for the ESP32.
+- **MQTT users:** no anonymous access, and two users from `.env`, each allowed only its own topics (ACL file):
+  - the backend writes `cmd/tap`, `cmd/active`, `cmd/report` and reads `state`, `status`, `event/rejected`;
+  - the ESP32 does the opposite. It can never send a command, so a password read out of the ESP32's flash cannot open a tap.
+- **backend:** the image from GitHub Container Registry (`ghcr.io/kfir780/irrigation-backend`), built from the `Dockerfile` (Node 24, runs as a non-root user). It serves the API and the built web app on port 80 (`http://irrigation.local`), keeps SQLite on a named volume, and has a Docker health check on `GET /health` (§5).
+- **Clock:** the backend gets the folder `/run/systemd/timesync` read-only and waits for the file `synchronized` in it (§7). It gets the folder, not the file: the file does not exist until the clock is synced, and Docker would create a directory in its place.
+- The image is public, so no secret may be in it: `.dockerignore` sends Docker only what the build needs and never `.env`, `.env.*`, `secrets.h`, data or backup folders, or database files. CI checks the built image for such files and for a non-root user (`docker/check-image.sh`).
+- The web app needs only static files (§5, Web app client). The SSE stream must not be buffered or compressed on its way to the browser: nothing between the backend and the browser does either.
+- `better-sqlite3` 13 has prebuilt binaries for ARM64 Linux, glibc and Alpine, inside its npm package. It needs no compiler and no install script, so the image is built without emulation. Check this again when it is updated.
+
 ## 12. Build order
 
 1. Repo skeleton, `CLAUDE.md`
@@ -366,10 +379,7 @@ irrigation/
 - Confirm valves are non-latching and normally closed.
 - Check whether the relay board is active-low, and how it is powered relative to the ESP32.
 - Final max schedule duration.
-- **Deploy on the Pi (`docker-compose.yml`, not written yet), decided:** Mosquitto with persistence (`persistence true`, `persistence_location` on a named volume), so retained messages survive a broker restart; the same image as development and tests, `eclipse-mosquitto:2.1.4-alpine`; username and password required, as in development. Docker log rotation for every container (`json-file` driver, `max-size: 10m`, `max-file: 3`), since the Pi runs from an SD card and unbounded logs would fill and wear it. The same task adds the backend serving the built web app, and a health endpoint for the container's health check.
-  - **Also missing until then:** the ARM64 image build in CI (§8), the daily backup (§11), and setup steps for the Pi in the README (hostname, Wi-Fi power saving, `.env`).
-  - The web app needs only static files (§5, Web app client). The SSE stream must not be buffered or compressed on its way to the browser.
-  - `better-sqlite3` 13 has prebuilt binaries for ARM64 Linux, glibc and Alpine, inside its npm package. It needs no compiler and no install script. Check this again when it is updated.
+- **Deploy on the Pi, still missing:** the ARM64 image build and push in CI (§8), the daily backup (§11), and setup steps for the Pi in the README (hostname, Wi-Fi power saving, `.env`).
 - **RTC module (not in version 1):** after a power cut without internet, schedules wait until the internet is back (§7). An RTC module (e.g. DS3231) would fix that, but the backend would also have to accept it as a sign: `/sys/class/rtc/rtc0/hctosys` is 1 if the RTC set the clock at boot.
 - v2: log in the events history when the ESP32 goes silent (§4, Liveness) and when it is back online.
 - v2: `/history` screen, PWA install, remote access via VPN, OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.

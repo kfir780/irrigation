@@ -63,6 +63,10 @@ export interface TopicSpec {
  * MQTT topics with their QoS and retain flag (DESIGN.md §4).
  * Publish through these specs so the retain flag cannot be set wrong:
  * commands and events are never retained; current or desired truth is.
+ *
+ * The broker on the Pi allows each user only its own topics, listed by name in
+ * docker/mosquitto/start.sh (ACL). Add or rename a topic there too, or the broker drops its
+ * messages without telling anyone; apps/backend/src/device/broker-acl.test.ts checks this.
  */
 export const TOPICS = {
   cmdTap: { topic: 'irrigation/cmd/tap', qos: 1, retain: false },
