@@ -20,7 +20,11 @@ import type { ScheduleRun, SentCommands } from './sent-commands.js';
 import type { Transport } from './transport.js';
 
 /** The topics the backend listens to (ESP32 → Pi, DESIGN.md §4). */
-const DEVICE_TOPICS: readonly TopicSpec[] = [TOPICS.state, TOPICS.status, TOPICS.eventRejected];
+export const DEVICE_TOPICS: readonly TopicSpec[] = [
+  TOPICS.state,
+  TOPICS.status,
+  TOPICS.eventRejected,
+];
 
 export interface RejectedCommand extends CommandRejection {
   /** Undefined if it is not a recent command of ours. */
