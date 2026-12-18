@@ -67,6 +67,7 @@ async function startBackend(): Promise<RunningBackend> {
     mqttUsername: broker.username,
     mqttPassword: broker.password,
     clockSyncFile: undefined,
+    webDistDir: undefined,
   };
   const backend = new Backend(config, systemClock);
   const url = await backend.app.listen({ host: config.host, port: config.port });

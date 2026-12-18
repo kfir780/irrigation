@@ -27,6 +27,8 @@ const envSchema = z.object({
   CLOCK_SYNC_FILE: z.string().refine((value) => value === NO_CLOCK_CHECK || isAbsolute(value), {
     error: `must be an absolute path, or "${NO_CLOCK_CHECK}" to trust the clock`,
   }),
+  /** Optional: the built web app. Unset in development, where Vite serves it. */
+  WEB_DIST_DIR: z.string().refine(isAbsolute, { error: 'must be an absolute path' }).optional(),
 });
 
 export interface Config {
@@ -39,6 +41,8 @@ export interface Config {
   readonly mqttPassword: string;
   /** Exists once the clock is synced. Undefined: always trust the clock. */
   readonly clockSyncFile: string | undefined;
+  /** The built web app to serve. Undefined: serve no web app. */
+  readonly webDistDir: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -67,5 +71,6 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     mqttUsername: data.MQTT_USERNAME,
     mqttPassword: data.MQTT_PASSWORD,
     clockSyncFile: data.CLOCK_SYNC_FILE === NO_CLOCK_CHECK ? undefined : data.CLOCK_SYNC_FILE,
+    webDistDir: data.WEB_DIST_DIR,
   };
 }
