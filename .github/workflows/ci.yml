@@ -96,3 +96,57 @@ jobs:
 
       - name: Check the image (no secrets, not root)
         run: docker/check-image.sh irrigation-backend:ci
+
+  # On merge to main, after every check has passed: the Pi's image goes to GitHub Container
+  # Registry as `latest` and `sha-<commit>` (the Pi can go back to an earlier build by its tag).
+  publish:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [check, integration, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/irrigation-backend
+          tags: |
+            type=raw,value=latest
+            type=sha
+
+      # Built once with its final tags and labels, then checked, then pushed as it is: the image
+      # that is pushed is the one that was checked. The layers come from the `image` job's cache.
+      - name: Build (linux/arm64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+      # Both tags name the same image, so checking one checks it.
+      - name: Check the image (no secrets, not root)
+        run: docker/check-image.sh "ghcr.io/${REPOSITORY_OWNER}/irrigation-backend:latest"
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the checked image (latest and sha-<commit>)
+        run: docker push --all-tags "ghcr.io/${REPOSITORY_OWNER}/irrigation-backend"
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
