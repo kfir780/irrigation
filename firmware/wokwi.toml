@@ -1,0 +1,5 @@
+# Wokwi for VS Code: runs the firmware built by `pio run -e esp32` (build it first).
+[wokwi]
+version = 1
+firmware = ".pio/build/esp32/firmware.bin"
+elf = ".pio/build/esp32/firmware.elf"
