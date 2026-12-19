@@ -55,6 +55,22 @@ function seededTapIds(): number[] {
   return ids;
 }
 
+/** `constexpr TopicSpec TOPIC_X = {"topic", qos, retain};` lines, by name. */
+function topicSpecs(source: string): Map<string, { topic: string; qos: number; retain: boolean }> {
+  const found = new Map<string, { topic: string; qos: number; retain: boolean }>();
+  const pattern = /^constexpr TopicSpec (TOPIC_[A-Z_]+) = \{"([^"]+)", (\d), (true|false)\};$/gm;
+  for (const [, name, topic, qos, retain] of source.matchAll(pattern)) {
+    if (name !== undefined && topic !== undefined) {
+      found.set(name, { topic, qos: Number(qos), retain: retain === 'true' });
+    }
+  }
+  return found;
+}
+
+/** cmdTap -> TOPIC_CMD_TAP */
+const firmwareTopicName = (key: string) =>
+  `TOPIC_${key.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase()}`;
+
 const contractNumbers: Record<string, unknown> = constants;
 
 it('has the same value for every number in contract_constants.h', () => {
@@ -89,4 +105,12 @@ it('knows exactly the taps the backend seeds', () => {
   expect(zoneTapCount).toBeDefined();
   const firmwareTapIds = Array.from({ length: zoneTapCount ?? 0 }, (_, i) => i + 1);
   expect(seededTapIds()).toEqual(firmwareTapIds);
+});
+
+it('has every topic with the same QoS and retain flag, and no other', () => {
+  const firmware = topicSpecs(read('contract_constants.h'));
+  const contract = new Map(
+    Object.entries(constants.TOPICS).map(([key, spec]) => [firmwareTopicName(key), { ...spec }]),
+  );
+  expect(firmware).toEqual(contract);
 });

@@ -1,0 +1,355 @@
+{
+  "$comment": "MQTT commands (Pi to ESP32) that packages/contract (golden.test.ts) and the firmware (firmware/test/test_golden) are both tested against. contract: whether the zod schema for the topic accepts it. firmware: what the device does, starting active with every tap closed unless 'given' says otherwise (open taps were opened for 600 s): changed (publishes state), unchanged (publishes nothing), rejected <REASON> (publishes event/rejected), report (publishes state and status), ignored (logs it, publishes nothing).",
+  "commands": [
+    {
+      "name": "open tap 1 for 60 s",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":60}",
+      "contract": "valid",
+      "firmware": "changed"
+    },
+    {
+      "name": "open for the max duration",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":6,\"durationSec\":10800}",
+      "contract": "valid",
+      "firmware": "changed"
+    },
+    {
+      "name": "open a tap that is already open (replace)",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":30}",
+      "contract": "valid",
+      "firmware": "changed",
+      "given": {
+        "open": [1]
+      }
+    },
+    {
+      "name": "open with an unknown field",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":60,\"source\":\"manual\"}",
+      "contract": "valid",
+      "firmware": "changed"
+    },
+    {
+      "name": "open with whole numbers written as decimals",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1.0,\"durationSec\":1e2}",
+      "contract": "valid",
+      "firmware": "changed"
+    },
+    {
+      "name": "close an open tap",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"close\",\"tapId\":1}",
+      "contract": "valid",
+      "firmware": "changed",
+      "given": {
+        "open": [1]
+      }
+    },
+    {
+      "name": "close a closed tap",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"close\",\"tapId\":1}",
+      "contract": "valid",
+      "firmware": "unchanged"
+    },
+    {
+      "name": "close with a durationSec (ignored)",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"close\",\"tapId\":2,\"durationSec\":60}",
+      "contract": "valid",
+      "firmware": "unchanged"
+    },
+    {
+      "name": "close while inactive",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"close\",\"tapId\":1}",
+      "contract": "valid",
+      "firmware": "unchanged",
+      "given": {
+        "active": false
+      }
+    },
+    {
+      "name": "activate",
+      "topic": "irrigation/cmd/active",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"active\":true}",
+      "contract": "valid",
+      "firmware": "changed",
+      "given": {
+        "active": false
+      }
+    },
+    {
+      "name": "the same mode again (retained message)",
+      "topic": "irrigation/cmd/active",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"active\":true}",
+      "contract": "valid",
+      "firmware": "unchanged"
+    },
+    {
+      "name": "deactivate",
+      "topic": "irrigation/cmd/active",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"active\":false}",
+      "contract": "valid",
+      "firmware": "changed",
+      "given": {
+        "open": [1, 2]
+      }
+    },
+    {
+      "name": "report",
+      "topic": "irrigation/cmd/report",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\"}",
+      "contract": "valid",
+      "firmware": "report"
+    },
+    {
+      "name": "report with an unknown field",
+      "topic": "irrigation/cmd/report",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"from\":\"backend\"}",
+      "contract": "valid",
+      "firmware": "report"
+    },
+    {
+      "name": "uppercase commandId",
+      "topic": "irrigation/cmd/report",
+      "payload": "{\"commandId\":\"3F2B8A52-6C1D-4E0F-9A7B-5D4C3B2A1F00\"}",
+      "contract": "valid",
+      "firmware": "report"
+    },
+    {
+      "name": "open while inactive",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":60}",
+      "contract": "valid",
+      "firmware": "rejected SYSTEM_INACTIVE",
+      "given": {
+        "active": false
+      }
+    },
+    {
+      "name": "open tap 7 (the main tap is never commanded)",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":7,\"durationSec\":60}",
+      "contract": "valid",
+      "firmware": "rejected UNKNOWN_TAP"
+    },
+    {
+      "name": "close tap 7",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"close\",\"tapId\":7}",
+      "contract": "valid",
+      "firmware": "rejected UNKNOWN_TAP"
+    },
+    {
+      "name": "open one second over the max (the device answers it)",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":10801}",
+      "contract": "invalid",
+      "firmware": "rejected DURATION_TOO_LONG"
+    },
+    {
+      "name": "unknown tap and too long: unknown tap first",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":7,\"durationSec\":10801}",
+      "contract": "invalid",
+      "firmware": "rejected UNKNOWN_TAP"
+    },
+    {
+      "name": "too long while inactive: duration first",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":10801}",
+      "contract": "invalid",
+      "firmware": "rejected DURATION_TOO_LONG",
+      "given": {
+        "active": false
+      }
+    },
+    {
+      "name": "open for 0 seconds",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":0}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "open for a negative duration",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":-5}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "open for 1.5 seconds",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":1.5}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "open for 1e20 seconds (not a safe integer)",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":1e20}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "open without a duration",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "tap 0",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"close\",\"tapId\":0}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "a tap id that is a string",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"close\",\"tapId\":\"1\"}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "a tap command without an action",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"tapId\":1,\"durationSec\":60}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "an unknown action",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"toggle\",\"tapId\":1}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "a commandId that is not a UUID",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"a1\",\"action\":\"open\",\"tapId\":1,\"durationSec\":10}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "a UUID with version 0",
+      "topic": "irrigation/cmd/report",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-0e0f-9a7b-5d4c3b2a1f00\"}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "without a commandId",
+      "topic": "irrigation/cmd/active",
+      "payload": "{\"active\":true}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "active that is not a boolean",
+      "topic": "irrigation/cmd/active",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"active\":\"yes\"}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "text that is not JSON",
+      "topic": "irrigation/cmd/tap",
+      "payload": "open!",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "an empty message",
+      "topic": "irrigation/cmd/active",
+      "payload": "",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "a JSON array",
+      "topic": "irrigation/cmd/report",
+      "payload": "[1,2]",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "text after the JSON",
+      "topic": "irrigation/cmd/report",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\"} x",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "single quotes",
+      "topic": "irrigation/cmd/report",
+      "payload": "{'commandId':'3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00'}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "unquoted keys",
+      "topic": "irrigation/cmd/report",
+      "payload": "{commandId:\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\"}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "a trailing comma",
+      "topic": "irrigation/cmd/report",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "a comment",
+      "topic": "irrigation/cmd/report",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\"} // report",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "a leading zero",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":01,\"durationSec\":60}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "NaN as a duration",
+      "topic": "irrigation/cmd/tap",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"action\":\"open\",\"tapId\":1,\"durationSec\":NaN}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "a raw line break in a string",
+      "topic": "irrigation/cmd/report",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"note\":\"a\nb\"}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    },
+    {
+      "name": "escapes and unicode in an unknown field",
+      "topic": "irrigation/cmd/report",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"note\":\"tab\\t quote\\\" \\u05d0 שלום\"}",
+      "contract": "valid",
+      "firmware": "report"
+    },
+    {
+      "name": "a topic the device does not know",
+      "topic": "irrigation/cmd/main",
+      "payload": "{\"commandId\":\"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00\",\"tapId\":1}",
+      "contract": "invalid",
+      "firmware": "ignored"
+    }
+  ]
+}

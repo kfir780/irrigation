@@ -1,0 +1,153 @@
+{
+  "$comment": "Payloads the ESP32 publishes, byte for byte (keys in this order, minified), that packages/contract (golden.test.ts: each parses with its schema, unchanged) and the firmware (firmware/test/test_golden: builds each from a setup with the same name) are both tested against.",
+  "payloads": [
+    {
+      "name": "state, every tap closed",
+      "topic": "irrigation/state",
+      "payload": {
+        "bootId": "0a1b2c3d",
+        "uptimeSec": 0,
+        "resetReason": "POWER_ON",
+        "active": true,
+        "taps": [
+          {
+            "tapId": 1,
+            "open": false
+          },
+          {
+            "tapId": 2,
+            "open": false
+          },
+          {
+            "tapId": 3,
+            "open": false
+          },
+          {
+            "tapId": 4,
+            "open": false
+          },
+          {
+            "tapId": 5,
+            "open": false
+          },
+          {
+            "tapId": 6,
+            "open": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "state, taps 2 and 5 open",
+      "topic": "irrigation/state",
+      "payload": {
+        "bootId": "0a1b2c3d",
+        "uptimeSec": 3600,
+        "resetReason": "WATCHDOG",
+        "active": true,
+        "taps": [
+          {
+            "tapId": 1,
+            "open": false
+          },
+          {
+            "tapId": 2,
+            "open": true,
+            "remainingSec": 90
+          },
+          {
+            "tapId": 3,
+            "open": false
+          },
+          {
+            "tapId": 4,
+            "open": false
+          },
+          {
+            "tapId": 5,
+            "open": true,
+            "remainingSec": 1
+          },
+          {
+            "tapId": 6,
+            "open": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "state, inactive after a brownout",
+      "topic": "irrigation/state",
+      "payload": {
+        "bootId": "deadbeef",
+        "uptimeSec": 12,
+        "resetReason": "BROWNOUT",
+        "active": false,
+        "taps": [
+          {
+            "tapId": 1,
+            "open": false
+          },
+          {
+            "tapId": 2,
+            "open": false
+          },
+          {
+            "tapId": 3,
+            "open": false
+          },
+          {
+            "tapId": 4,
+            "open": false
+          },
+          {
+            "tapId": 5,
+            "open": false
+          },
+          {
+            "tapId": 6,
+            "open": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "status online",
+      "topic": "irrigation/status",
+      "payload": {
+        "online": true
+      }
+    },
+    {
+      "name": "status offline (Last Will)",
+      "topic": "irrigation/status",
+      "payload": {
+        "online": false
+      }
+    },
+    {
+      "name": "rejected, unknown tap",
+      "topic": "irrigation/event/rejected",
+      "payload": {
+        "commandId": "3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00",
+        "reason": "UNKNOWN_TAP"
+      }
+    },
+    {
+      "name": "rejected, duration too long",
+      "topic": "irrigation/event/rejected",
+      "payload": {
+        "commandId": "3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00",
+        "reason": "DURATION_TOO_LONG"
+      }
+    },
+    {
+      "name": "rejected, system inactive",
+      "topic": "irrigation/event/rejected",
+      "payload": {
+        "commandId": "3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00",
+        "reason": "SYSTEM_INACTIVE"
+      }
+    }
+  ]
+}

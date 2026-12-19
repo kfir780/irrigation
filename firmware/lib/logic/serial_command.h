@@ -2,23 +2,39 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
-// Commands typed in the serial terminal, for env:esp32-serial-commands only
+#include "contract_constants.h"
+
+// Lines typed in the serial terminal, for env:esp32-serial-commands only
 // (Wokwi and the bench, see README). Pure, so it is tested on the PC.
 //
-//   active on | active off | open <tap> <sec> | close <tap> | state | help
+// A raw MQTT message, as the device would receive it (the topic may start at
+// cmd/, irrigation/ is added):
+//   cmd/tap {"commandId":"<uuid>","action":"open","tapId":1,"durationSec":10}
+// or a shortcut, sent as the MQTT message it stands for:
+//   active on | active off | open <tap> <sec> | close <tap> | report
+// or, handled in the terminal only:
+//   state | help
 struct SerialCommand {
-  enum class Kind : uint8_t { Invalid, Help, State, ActiveOn, ActiveOff, Open, Close };
+  enum class Kind : uint8_t { Invalid, Help, State, ActiveOn, ActiveOff, Open, Close, Report, Mqtt };
+
+  // The longest topic a raw message may name.
+  static constexpr size_t MAX_TOPIC_LENGTH = 64;
 
   Kind kind = Kind::Invalid;
   int32_t tapId = 0;
   uint32_t durationSec = 0;
+  // For Mqtt: the full topic, and where the payload starts in the line.
+  char topic[MAX_TOPIC_LENGTH + 1] = {};
+  size_t payloadOffset = 0;
 };
 
 namespace serial_command_detail {
 
 constexpr size_t MAX_TOKENS = 4;
+constexpr const char* TOPIC_PREFIX = "irrigation/";
 
 inline bool isSpace(char c) { return c == ' ' || c == '\t'; }
 
@@ -93,13 +109,50 @@ inline bool parseDurationSec(const char* text, uint32_t& out) {
   return true;
 }
 
+inline bool startsWith(const char* text, const char* prefix) {
+  return std::strncmp(text, prefix, std::strlen(prefix)) == 0;
+}
+
+// "<topic> <payload>", the topic starting with cmd/ or irrigation/.
+inline SerialCommand parseRawMessage(const char* line, const char* topicStart) {
+  SerialCommand command;
+  size_t topicLength = 0;
+  while (topicStart[topicLength] != '\0' && !isSpace(topicStart[topicLength])) {
+    ++topicLength;
+  }
+  const bool shortTopic = startsWith(topicStart, "cmd/");
+  const size_t fullLength = topicLength + (shortTopic ? std::strlen(TOPIC_PREFIX) : 0);
+  if (fullLength > SerialCommand::MAX_TOPIC_LENGTH) {
+    return command;
+  }
+  std::snprintf(command.topic, sizeof(command.topic), "%s%.*s", shortTopic ? TOPIC_PREFIX : "",
+                static_cast<int>(topicLength), topicStart);
+
+  const char* payload = topicStart + topicLength;
+  while (isSpace(*payload)) {
+    ++payload;
+  }
+  command.payloadOffset = static_cast<size_t>(payload - line);
+  command.kind = SerialCommand::Kind::Mqtt;
+  return command;
+}
+
 }  // namespace serial_command_detail
 
-// Parses one line (without its line ending). Tap ids are not checked here: an
-// unknown tap goes to the controller, which rejects it like an MQTT command.
+// Parses one line (without its line ending). Shortcut values are not checked
+// here: they go out as MQTT messages, and the protocol layer ignores or
+// rejects them like any other.
 inline SerialCommand parseSerialCommand(const char* line) {
   using namespace serial_command_detail;
   SerialCommand command;
+
+  const char* start = line;
+  while (isSpace(*start)) {
+    ++start;
+  }
+  if (startsWith(start, "cmd/") || startsWith(start, TOPIC_PREFIX)) {
+    return parseRawMessage(line, start);
+  }
 
   constexpr size_t MAX_LINE = 64;
   char copy[MAX_LINE + 1];
@@ -119,6 +172,8 @@ inline SerialCommand parseSerialCommand(const char* line) {
     command.kind = SerialCommand::Kind::Help;
   } else if (count == 1 && std::strcmp(name, "state") == 0) {
     command.kind = SerialCommand::Kind::State;
+  } else if (count == 1 && std::strcmp(name, "report") == 0) {
+    command.kind = SerialCommand::Kind::Report;
   } else if (count == 2 && std::strcmp(name, "active") == 0) {
     if (std::strcmp(tokens[1], "on") == 0) {
       command.kind = SerialCommand::Kind::ActiveOn;
@@ -135,6 +190,44 @@ inline SerialCommand parseSerialCommand(const char* line) {
     }
   }
   return command;
+}
+
+// A commandId for the n-th shortcut: a valid UUID (version 4, variant 8), so
+// the protocol layer accepts it like one from the backend.
+inline void shortcutCommandId(uint32_t sequence, char (&out)[37]) {
+  std::snprintf(out, sizeof(out), "00000000-0000-4000-8000-%012lx", static_cast<unsigned long>(sequence));
+}
+
+// The MQTT message a shortcut stands for. Returns the topic, or nullptr for
+// lines that are not shortcuts (help, state, raw messages, invalid).
+inline const TopicSpec* shortcutMessage(const SerialCommand& command, uint32_t sequence, char* payload,
+                                        size_t size) {
+  char commandId[37];
+  shortcutCommandId(sequence, commandId);
+  switch (command.kind) {
+    case SerialCommand::Kind::ActiveOn:
+    case SerialCommand::Kind::ActiveOff:
+      std::snprintf(payload, size, R"({"commandId":"%s","active":%s})", commandId,
+                    command.kind == SerialCommand::Kind::ActiveOn ? "true" : "false");
+      return &TOPIC_CMD_ACTIVE;
+    case SerialCommand::Kind::Open:
+      std::snprintf(payload, size, R"({"commandId":"%s","action":"open","tapId":%ld,"durationSec":%lu})",
+                    commandId, static_cast<long>(command.tapId), static_cast<unsigned long>(command.durationSec));
+      return &TOPIC_CMD_TAP;
+    case SerialCommand::Kind::Close:
+      std::snprintf(payload, size, R"({"commandId":"%s","action":"close","tapId":%ld})", commandId,
+                    static_cast<long>(command.tapId));
+      return &TOPIC_CMD_TAP;
+    case SerialCommand::Kind::Report:
+      std::snprintf(payload, size, R"({"commandId":"%s"})", commandId);
+      return &TOPIC_CMD_REPORT;
+    case SerialCommand::Kind::Invalid:
+    case SerialCommand::Kind::Help:
+    case SerialCommand::Kind::State:
+    case SerialCommand::Kind::Mqtt:
+      return nullptr;
+  }
+  return nullptr;
 }
 
 // Collects characters into lines without blocking: feed it what
