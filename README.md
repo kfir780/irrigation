@@ -61,8 +61,8 @@ comes from GitHub Container Registry, built by CI on every merge to `main`, so n
 on the Pi.
 
 1. **Operating system.** With Raspberry Pi Imager, install **Raspberry Pi OS Lite (64-bit)**. In
-   its settings, set the hostname to `irrigation`, create your user, turn on SSH and set the time
-   zone to `Asia/Jerusalem`. Phones and the ESP32 then find the Pi as `irrigation.local`.
+   its settings, set the hostname to `home-pi`, create your user, turn on SSH and set the time
+   zone to `Asia/Jerusalem`. Phones and the ESP32 then find the Pi as `home-pi.local`.
 2. **Network.** Ethernet is preferred. On Wi-Fi, turn off power saving, a known cause of random
    disconnects (the connection's name is shown by `nmcli connection show`):
 
@@ -118,7 +118,7 @@ on the Pi.
    curl http://localhost/health          # "broker":"connected","clockSynced":true
    ```
 
-   Then open <http://irrigation.local> on a phone on the home network. A new database starts
+   Then open <http://home-pi.local> on a phone on the home network. A new database starts
    with the system off. Both containers start again by themselves after a reboot.
 
 7. **Daily backup.** A systemd timer backs up the database at 03:30 every night, to `backups/`

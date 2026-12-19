@@ -34,7 +34,7 @@ services:
     depends_on:
       - mosquitto # Only the start order: the backend reconnects by itself.
     ports:
-      - '80:8080' # The web app and the API: http://irrigation.local
+      - '80:8080' # The web app and the API: http://home-pi.local
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       MQTT_URL: mqtt://mosquitto:1883
