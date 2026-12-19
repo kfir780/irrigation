@@ -5,11 +5,10 @@ PlatformIO project, Arduino framework (Arduino core 3.3.13 through
 contract in `DESIGN.md` §4. It cannot import `packages/contract`.
 
 - It's built and flashed from a PC and never runs on the Pi.
-- **For now:** at boot it sets all 8 relay pins to off (fail closed), puts the loop on the task
-  watchdog, logs the reset reason to Serial, joins Wi-Fi (or opens the setup portal) and shows
-  the network state on the built-in LED. The tap logic drives the relays, but it starts inactive
-  and nothing can activate it until MQTT exists (the next task), so the normal build never opens
-  a relay.
+- **What it does:** at boot it sets all 8 relay pins to off (fail closed), puts the loop on the
+  task watchdog, logs the reset reason to Serial, loads the system mode from flash, joins Wi-Fi
+  (or opens the setup portal), connects to the broker and shows the network state on the
+  built-in LED. Taps open only on MQTT commands from the Pi, and close on their own timers.
 - **Can't be verified without hardware.** Compiling and the native tests prove neither that no
   relay clicks during boot nor that the relay board really switches off. Those are bench tests
   (`DESIGN.md` §10).
@@ -228,10 +227,9 @@ snake case.
 
 `lib/protocol/device_protocol.h` turns MQTT messages into tap commands and changes into MQTT
 messages (`DESIGN.md` §3, §4). It mirrors `DeviceMessages` in `apps/simulator/src/messages.ts`,
-and its tests (`test/test_protocol`) are ported from `messages.test.ts`. There is no MQTT client
-yet (next task): the firmware prints what it would publish to Serial, e.g.
-`publish irrigation/state {"bootId":"…",…} (qos 1, retained)`, and announces itself once at boot
-as if it had just connected.
+and its tests (`test/test_protocol`) are ported from `messages.test.ts`. Every publish is also
+logged, e.g. `publish irrigation/state {"bootId":"…",…} (qos 1, retained)`; see MQTT client
+below.
 
 - **What it publishes:** the state after every change (and only then: an unchanged command
   publishes nothing), only `event/rejected` for a rejected command, the state then
@@ -245,7 +243,7 @@ as if it had just connected.
   ignored.
 - **Identity** (`lib/logic/device_identity.h`): `bootId` is 8 hex digits from `esp_random()`,
   `uptimeSec` whole seconds since boot, `resetReason` from the reset reason. `esp_random()` is
-  truly random only with Wi-Fi on, so the next task makes the identity after Wi-Fi starts.
+  truly random only with Wi-Fi on, so the identity is made after Wi-Fi starts.
 - **JSON:** ArduinoJson 7.4.3 (pinned in `platformio.ini`). A strict JSON check runs first,
   because ArduinoJson alone also accepts single quotes, unquoted keys and comments, which the
   backend's `JSON.parse()` refuses.
@@ -313,7 +311,9 @@ the setup portal (`DESIGN.md` §3, Network). The rules are in `lib/logic/network
 `src/main.cpp` carry them out.
 
 - **Setup portal:** join the Wi-Fi `irrigation-setup` (password `SETUP_AP_PASSWORD` in
-  `secrets.h`). The phone shows the page by itself, or open `http://192.168.4.1/`. Enter the Wi-Fi
+  `secrets.h`). The phone shows the page by itself, or open `http://192.168.4.1/`. **Tip:** if
+  the page doesn't open, turn off mobile data and type the full address `http://192.168.4.1` in
+  the browser (some phones keep using mobile data on a Wi-Fi without internet). Enter the Wi-Fi
   network, its password and the broker host (default `home-pi.local`), then **Save and restart**.
   An empty password keeps the saved one for the same network, so changing only the broker host
   needs no password.
@@ -336,13 +336,13 @@ the setup portal (`DESIGN.md` §3, Network). The rules are in `lib/logic/network
 
 | LED                                | Meaning                                     |
 | ---------------------------------- | ------------------------------------------- |
-| Slow blink (once every 2 s)        | Wi-Fi connected                             |
+| Slow blink (once every 2 s)        | Wi-Fi and MQTT connected: all good          |
+| Double flash every 2 s             | Wi-Fi connected, MQTT not (broker down)     |
 | Fast blink (2 times a second)      | Not connected to Wi-Fi, or reconnecting     |
 | Steady on                          | Setup portal open (join `irrigation-setup`) |
 | Very fast blink (5 times a second) | Hang test build only                        |
 
-The mapping is `networkLedPattern()` in `lib/logic/status_led.h`, tested on the PC. MQTT comes
-in the next PR, which can add a pattern for "Wi-Fi up, MQTT down".
+The mapping is `networkLedPattern()` in `lib/logic/status_led.h`, tested on the PC.
 
 **On the bench** (no valves connected), with `pio device monitor`:
 
@@ -357,9 +357,53 @@ in the next PR, which can add a pattern for "Wi-Fi up, MQTT down".
    while saving in the portal.
 6. `bootId` (in the state line) differs on every boot.
 
-## Notes for later tasks
+## MQTT client
 
-- **MQTT client (next PR):** swap `SerialPublisher` in `main.cpp` for the client, connect to
-  `networkSettings.brokerHost` (esp-mqtt resolves `.local` names with mDNS through lwIP, in its
-  own task), subscribe to `COMMAND_TOPICS`, call `announce()` on every connect (not at boot), set
-  the Last Will to `buildStatus(false, …)` on `TOPIC_STATUS`, and stop MQTT in setup mode.
+`src/mqtt_link.h` connects to the broker (`DESIGN.md` §4) with esp-mqtt, which is part of the
+core: the broker host from the setup portal (default `home-pi.local`, resolved with mDNS on every
+connect), port 1883, user and password from `secrets.h`, clean session, client ID
+`irrigation-esp32`, keepalive 30 s, Last Will `{"online":false}` on `irrigation/status`
+(retained).
+
+- **`MqttLink` is the only code that calls esp-mqtt, in its own task.** Every esp-mqtt call can
+  wait for the client's lock, which esp-mqtt holds through a whole connect attempt (seconds).
+  `loop()` only uses a FreeRTOS queue each way, which never waits:
+  - in: `Connected`, `Disconnected` and received messages (up to 512 bytes; a longer one
+    reaches the protocol as too long, and is logged and ignored). `loop()` reads at most 4 a
+    pass, calls `announce()` on every `Connected`, and is the only code that touches the
+    protocol and the tap controller;
+  - out: what the protocol publishes, while connected only. Nothing is kept for later.
+- **Nothing old after a reconnect:** every connection gets a new client, and a lost one is
+  stopped and destroyed, which empties its outbox (esp-mqtt would otherwise resend unacknowledged
+  messages after reconnecting, even with a clean session). Each publish also carries its
+  connection's number, and one made for an earlier connection is dropped
+  (`mqtt: dropped N messages made for an earlier connection`).
+- **Reconnects:** only while Wi-Fi is joined and not in setup mode, after 2 s, doubling up to
+  30 s after each failed attempt, back to 2 s once connected
+  (`lib/logic/mqtt_reconnect_policy.h`).
+- **Active flag:** kept in flash (NVS key `active`), loaded at boot (inactive if never set) and
+  written only when a command changes it. The retained `cmd/active` corrects it on connect.
+- **Heap:** the slowest-pass line every minute also shows the free heap, the largest free block
+  and the lowest free heap since boot. They must stay stable while clients come and go.
+
+**On the bench against the Pi** (no valves connected), with `pio device monitor`:
+
+1. In `secrets.h`, set **both** `MQTT_USERNAME` (`esp32`, as `MQTT_ESP32_USERNAME` in the Pi's
+   `.env`) and `MQTT_PASSWORD` (`MQTT_ESP32_PASSWORD` from the Pi's `.env`). Flash:
+   `pio run -e esp32 -t upload`.
+2. The log shows `mqtt: connecting to home-pi.local:1883`, `mqtt: connected to home-pi.local`,
+   then a `publish irrigation/state` and `publish irrigation/status` line. The LED blinks slowly.
+   The web app shows the device online with its state.
+3. Activate the system in the web app. Reboot the ESP32: the log shows
+   `active flag from flash: active`.
+4. Open a tap from the web app: the relay clicks and closes by itself when its time is up.
+5. With a tap open, stop the broker on the Pi (`docker compose stop mosquitto`): the LED
+   double-flashes, the tap still closes on time, and the log shows reconnect attempts with growing
+   waits. Start it again (`docker compose start mosquitto`): it reconnects and publishes a fresh
+   state, and nothing older (at most a `dropped N messages` line).
+6. Power the ESP32 off: the web app shows it offline within about 45 s (Last Will) and at the
+   latest after 190 s.
+7. **Several hours of reconnects:** on the Pi, stop and start the broker repeatedly (e.g.
+   `while true; do docker compose stop mosquitto; sleep 60; docker compose start mosquitto;
+sleep 120; done`). The `heap free`, `largest block` and `lowest` numbers must stay stable, not
+   shrink hour after hour; the `slowest pass` stays well under 2000 ms.
