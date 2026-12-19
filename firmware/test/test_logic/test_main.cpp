@@ -1,7 +1,9 @@
 // Native unit tests (Unity) for lib/logic. Run with `pio test -e native`.
 
 #include <blinker.h>
+#include <hang_test_trigger.h>
 #include <relay_pin_rules.h>
+#include <reset_reason.h>
 #include <unity.h>
 
 namespace {
@@ -87,6 +89,40 @@ void test_relay_pin_rules_accept_the_board_pins() {
   TEST_ASSERT_FALSE(allAllowedRelayPins(withStrapping));
 }
 
+void test_reset_reason_names_power_on_software_and_brownout() {
+  TEST_ASSERT_EQUAL_STRING("POWER_ON", resetReasonName(ESP_RST_POWERON));
+  TEST_ASSERT_EQUAL_STRING("SOFTWARE", resetReasonName(ESP_RST_SW));
+  TEST_ASSERT_EQUAL_STRING("BROWNOUT", resetReasonName(ESP_RST_BROWNOUT));
+}
+
+void test_reset_reason_names_every_watchdog_watchdog() {
+  TEST_ASSERT_EQUAL_STRING("WATCHDOG", resetReasonName(ESP_RST_INT_WDT));
+  TEST_ASSERT_EQUAL_STRING("WATCHDOG", resetReasonName(ESP_RST_TASK_WDT));
+  TEST_ASSERT_EQUAL_STRING("WATCHDOG", resetReasonName(ESP_RST_WDT));
+}
+
+void test_reset_reason_names_everything_else_other() {
+  const esp_reset_reason_t others[] = {
+      ESP_RST_UNKNOWN, ESP_RST_EXT,  ESP_RST_PANIC, ESP_RST_DEEPSLEEP,  ESP_RST_SDIO,
+      ESP_RST_USB,     ESP_RST_JTAG, ESP_RST_EFUSE, ESP_RST_PWR_GLITCH, ESP_RST_CPU_LOCKUP,
+  };
+  for (const esp_reset_reason_t reason : others) {
+    TEST_ASSERT_EQUAL_STRING("OTHER", resetReasonName(reason));
+  }
+  // A value ESP-IDF might add later.
+  TEST_ASSERT_EQUAL_STRING("OTHER", resetReasonName(static_cast<esp_reset_reason_t>(99)));
+}
+
+void test_hang_test_turns_ch8_on_then_hangs() {
+  TEST_ASSERT_TRUE(hangTestStep(0) == HangTestStep::Running);
+  TEST_ASSERT_TRUE(hangTestStep(HANG_TEST_RELAY_ON_AT_US - 1) == HangTestStep::Running);
+  TEST_ASSERT_TRUE(hangTestStep(HANG_TEST_RELAY_ON_AT_US) == HangTestStep::RelayOn);
+  TEST_ASSERT_TRUE(hangTestStep(HANG_TEST_HANG_AT_US - 1) == HangTestStep::RelayOn);
+  TEST_ASSERT_TRUE(hangTestStep(HANG_TEST_HANG_AT_US) == HangTestStep::Hang);
+  // CH8 is on for 5 s before the hang.
+  TEST_ASSERT_EQUAL_INT64(5LL * 1000 * 1000, HANG_TEST_HANG_AT_US - HANG_TEST_RELAY_ON_AT_US);
+}
+
 }  // namespace
 
 void setUp() {}
@@ -100,5 +136,9 @@ int main() {
   RUN_TEST(test_blinker_keeps_working_after_49_days);
   RUN_TEST(test_relay_pin_rules_reject_strapping_flash_serial_and_input_pins);
   RUN_TEST(test_relay_pin_rules_accept_the_board_pins);
+  RUN_TEST(test_reset_reason_names_power_on_software_and_brownout);
+  RUN_TEST(test_reset_reason_names_every_watchdog_watchdog);
+  RUN_TEST(test_reset_reason_names_everything_else_other);
+  RUN_TEST(test_hang_test_turns_ch8_on_then_hangs);
   return UNITY_END();
 }

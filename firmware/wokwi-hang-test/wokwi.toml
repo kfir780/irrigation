@@ -1,0 +1,7 @@
+# Wokwi for VS Code, hang test (README, Watchdog): runs the firmware built by
+# `pio run -e esp32-hang-test`. Choose it with F1 > "Wokwi: Select Config File".
+# diagram.json here must stay identical to ../diagram.json (CI checks it).
+[wokwi]
+version = 1
+firmware = "../.pio/build/esp32-hang-test/firmware.bin"
+elf = "../.pio/build/esp32-hang-test/firmware.elf"

@@ -102,6 +102,13 @@ jobs:
 
       - name: Build (esp32)
         run: pio run -e esp32
+      # The hang test build (bench and Wokwi only) is built too, so it doesn't break unnoticed.
+      - name: Build (esp32-hang-test)
+        if: ${{ !cancelled() }}
+        run: pio run -e esp32-hang-test
+      - name: Wokwi hang test diagram matches diagram.json
+        if: ${{ !cancelled() }}
+        run: cmp diagram.json wokwi-hang-test/diagram.json
       - name: Unit tests (native)
         if: ${{ !cancelled() }}
         run: pio test -e native
