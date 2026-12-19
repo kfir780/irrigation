@@ -71,6 +71,41 @@ jobs:
       - name: Integration tests
         run: pnpm test:integration
 
+  # ESP32 firmware: builds it for the board and runs its unit tests on the runner (env:native).
+  # A separate job, so a firmware problem does not hide the results of the other checks.
+  # Once the firmware reads secrets.h, copy it here from firmware/secrets.h.example before
+  # building: the real file is never committed.
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # The pinned platform and toolchains (several hundred MB), downloaded again only when
+      # platformio.ini changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio==6.2.0
+
+      - name: Build (esp32)
+        run: pio run -e esp32
+      - name: Unit tests (native)
+        if: ${{ !cancelled() }}
+        run: pio test -e native
+
   # The Pi's image (ARM64), built on every PR so a broken Dockerfile shows up before the merge.
   # The image is public: check that no secret ended up in it. Builds without emulation (see the
   # Dockerfile).
