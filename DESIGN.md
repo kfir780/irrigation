@@ -104,7 +104,7 @@ Wiring from the house to the valves already exists.
   - **immediately when asked** with `cmd/report`.
 - Says in every state which boot it is in, why it booted and how long ago (see §4).
 - **Network:**
-  - Finds the broker by hostname over mDNS (e.g. `irrigation.local`), never by a fixed IP.
+  - Finds the broker by hostname over mDNS (e.g. `home-pi.local`), never by a fixed IP.
   - Wi-Fi credentials are stored in flash (NVS), not compiled in. If it cannot connect, it starts a **password-protected setup access point** with a captive portal (e.g. WiFiManager) to enter new Wi-Fi details. **All relays stay closed in setup mode.**
   - While it cannot reach the network, nothing waters (no schedules run without the Pi). This is safe, but must be visible: the app shows the device as offline (`online: false`) and commands return `DEVICE_OFFLINE` (§5).
 
@@ -346,7 +346,7 @@ irrigation/
 - **Daily backup** of the SQLite database, kept **on the Pi** in `backups/` next to `docker-compose.yml` (owner decision: no copy off the Pi in version 1). A systemd timer on the Pi (`deploy/systemd/irrigation-backup.timer`, `Persistent=true`, so a run missed while the Pi was off happens at the next boot) runs `node dist/backup.js` in the backend container. It uses SQLite's online backup, not a plain file copy: in WAL mode recent changes may still be in the `-wal` file. Each backup is one file (`irrigation-<UTC time>.db`, switched out of WAL mode), passes `integrity_check`, and is written under another name until it is complete. The newest 14 are kept.
 - Pi power supply: use a solid 5V/3A adapter; undervoltage causes random reboots.
 - Pi network: **Ethernet preferred**, Wi-Fi supported. With Wi-Fi, deployment disables Wi-Fi power saving on the Pi (a known cause of random disconnects).
-- The Pi is reached by hostname over mDNS (e.g. `irrigation.local`), never a fixed IP: the ESP32 finds the broker this way, and browsers open the web app this way.
+- The Pi is reached by hostname over mDNS (e.g. `home-pi.local`), never a fixed IP: the ESP32 finds the broker this way, and browsers open the web app this way.
 - Before cutover: label the old computer's wiring and keep it as a fallback; check each valve's manual override.
 
 ### Deploy (`docker-compose.yml`)
@@ -356,7 +356,7 @@ irrigation/
 - **MQTT users:** no anonymous access, and two users from `.env`, each allowed only its own topics (ACL file):
   - the backend writes `cmd/tap`, `cmd/active`, `cmd/report` and reads `state`, `status`, `event/rejected`;
   - the ESP32 does the opposite. It can never send a command, so a password read out of the ESP32's flash cannot open a tap.
-- **backend:** the image from GitHub Container Registry (`ghcr.io/kfir780/irrigation-backend`), built from the `Dockerfile` (Node 24, runs as a non-root user). It serves the API and the built web app on port 80 (`http://irrigation.local`), keeps SQLite on a named volume, and has a Docker health check on `GET /health` (§5).
+- **backend:** the image from GitHub Container Registry (`ghcr.io/kfir780/irrigation-backend`), built from the `Dockerfile` (Node 24, runs as a non-root user). It serves the API and the built web app on port 80 (`http://home-pi.local`), keeps SQLite on a named volume, and has a Docker health check on `GET /health` (§5).
 - **Clock:** the backend gets the folder `/run/systemd/timesync` read-only and waits for the file `synchronized` in it (§7). It gets the folder, not the file: the file does not exist until the clock is synced, and Docker would create a directory in its place.
 - The image is public, so no secret may be in it: `.dockerignore` sends Docker only what the build needs and never `.env`, `.env.*`, `secrets.h`, data or backup folders, or database files. CI checks the built image for such files and for a non-root user (`docker/check-image.sh`).
 - The web app needs only static files (§5, Web app client). The SSE stream must not be buffered or compressed on its way to the browser: nothing between the backend and the browser does either.
