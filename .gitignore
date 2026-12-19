@@ -23,8 +23,10 @@ backups/
 *.sqlite
 *.sqlite3
 
-# PlatformIO
+# PlatformIO (the VS Code extension also makes firmware/.vscode/ and firmware/.gitignore)
 firmware/.pio/
+firmware/.vscode/
+firmware/.gitignore
 
 # Logs
 *.log
