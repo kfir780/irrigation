@@ -22,6 +22,7 @@ contract in `DESIGN.md` §4. It cannot import `packages/contract`.
 | `include/watchdog_config.h`  | Task watchdog timeout and the idle tasks it watches                                                                                        |
 | `src/`                       | `main.cpp` and the ESP32-only code                                                                                                         |
 | `lib/logic/`                 | Logic with no Arduino code, so it's tested on the PC: tap logic, tap-to-channel mapping, contract constants                                |
+| `lib/protocol/`              | The MQTT protocol layer (parsing commands, building payloads), also tested on the PC; uses ArduinoJson                                     |
 | `test/`                      | Unity tests, run on the PC (`env:native`); `test/stubs/` stands in for ESP-IDF headers                                                     |
 | `secrets.h.example`          | Copy to `secrets.h` (gitignored). Nothing reads it yet                                                                                     |
 | `wokwi.toml`, `diagram.json` | Wokwi simulation: LEDs in place of the relays                                                                                              |
@@ -101,7 +102,8 @@ They run on the PC, with no board needed:
 pio test -e native
 ```
 
-CI runs the same build and tests on every PR (job `firmware` in `.github/workflows/ci.yml`).
+Run it from `firmware/` in the full repo: `test/test_golden` reads
+`../packages/contract/golden/mqtt/`. CI runs the same build and tests on every PR (job `firmware` in `.github/workflows/ci.yml`).
 
 ## Run in Wokwi
 
@@ -204,38 +206,90 @@ are ported from `device.test.ts`.
   `state: active, open 1 (57 s), main open`.
 
 **Constants shared with `packages/contract`:** the firmware can't import the contract, so
-`lib/logic/contract_constants.h` keeps a copy (`COMMAND_MAX_DURATION_SEC`, the rejection
-reason names). `packages/contract/src/firmware-sync.test.ts` (in `pnpm test` and CI) fails if
-a number there differs from `packages/contract/src/constants.ts`, or if the rejection or reset
-reason names differ from the contract's schemas. Write numbers there as plain literals with the
-contract's exact names.
+`lib/logic/contract_constants.h` keeps a copy (`COMMAND_MAX_DURATION_SEC`, the state report
+intervals, the topics with their QoS and retain flag, the rejection reason names).
+`packages/contract/src/firmware-sync.test.ts` (in `pnpm test` and CI) fails if a number there
+differs from `packages/contract/src/constants.ts`, if a topic differs from `TOPICS`, or if the
+rejection or reset reason names differ from the contract's schemas. Write numbers there as plain
+literals with the contract's exact names, and topics as `TOPIC_` plus the `TOPICS` key in upper
+snake case.
+
+## MQTT protocol
+
+`lib/protocol/device_protocol.h` turns MQTT messages into tap commands and changes into MQTT
+messages (`DESIGN.md` §3, §4). It mirrors `DeviceMessages` in `apps/simulator/src/messages.ts`,
+and its tests (`test/test_protocol`) are ported from `messages.test.ts`. There is no MQTT client
+yet (next task): the firmware prints what it would publish to Serial, e.g.
+`publish irrigation/state {"bootId":"…",…} (qos 1, retained)`, and announces itself once at boot
+as if it had just connected.
+
+- **What it publishes:** the state after every change (and only then: an unchanged command
+  publishes nothing), only `event/rejected` for a rejected command, the state then
+  `{"online":true}` for `cmd/report`. While no command comes, the state every 30 s while a tap
+  is open and every 60 s while all are closed, counted from the last state published
+  (`lib/logic/state_report_timer.h`).
+- **Invalid commands are logged and ignored, never answered** (`DESIGN.md` §4): not strict
+  JSON, a missing or wrongly typed field, a `commandId` that isn't a UUID, tap below 1,
+  `durationSec` below 1 (0 included), an unknown action or topic, over 512 bytes. The log line is
+  `ignored invalid message on <topic> (<n> bytes): <first 120 bytes>`. Unknown fields are
+  ignored.
+- **Identity** (`lib/logic/device_identity.h`): `bootId` is 8 hex digits from `esp_random()`,
+  `uptimeSec` whole seconds since boot, `resetReason` from the reset reason. `esp_random()` is
+  truly random only with Wi-Fi on, so the next task makes the identity after Wi-Fi starts.
+- **JSON:** ArduinoJson 7.4.3 (pinned in `platformio.ini`). A strict JSON check runs first,
+  because ArduinoJson alone also accepts single quotes, unquoted keys and comments, which the
+  backend's `JSON.parse()` refuses.
+
+**Golden examples shared with `packages/contract`:** `packages/contract/golden/mqtt/` holds
+example commands (`commands.json`: is it valid for the contract, and what does the firmware do)
+and the payloads the device publishes (`device.json`, byte for byte). The contract tests them
+against its zod schemas (`packages/contract/src/golden.test.ts`, in `pnpm test`), and
+`test/test_golden` checks the firmware against the same files. Add a case there when a rule
+changes; a new device payload also needs a setup with the same name in `test/test_golden`.
 
 ### Serial commands (Wokwi and bench only, never with valves connected)
 
-`env:esp32-serial-commands` is the same firmware plus commands typed in the serial terminal,
-to drive the tap logic before MQTT exists. The command code is compiled only with
+`env:esp32-serial-commands` is the same firmware plus lines typed in the serial terminal, to
+drive the firmware as if over MQTT before the MQTT client exists. The command code is compiled only with
 `-DIRRIGATION_SERIAL_COMMANDS=1`, which only that environment sets, so the normal build
 doesn't contain it. It prints `*** SERIAL COMMAND BUILD: NOT FOR USE WITH VALVES ***` at boot.
 
-| Command            | What it does                              |
-| ------------------ | ----------------------------------------- |
-| `active on`        | System active (it starts inactive)        |
-| `active off`       | System inactive: closes every tap at once |
-| `open <tap> <sec>` | Opens tap 1 to 6 for that many seconds    |
-| `close <tap>`      | Closes the tap                            |
-| `state`            | Prints the state                          |
-| `help`             | Lists the commands                        |
+**A raw MQTT message:** the topic (full, or starting at `cmd/`), a space, then the payload,
+exactly as the device would receive it, e.g.
 
-Each command prints its result (`changed`, `unchanged` or `rejected <REASON>`), then the state.
+```text
+cmd/tap {"commandId":"3f2b8a52-6c1d-4e0f-9a7b-5d4c3b2a1f00","action":"open","tapId":1,"durationSec":10}
+```
+
+The `commandId` must be a UUID, like the backend sends. Up to 600 characters per line.
+
+**Shortcuts**, each sent as the MQTT message it stands for, with a generated UUID:
+
+| Shortcut           | MQTT message it sends                           |
+| ------------------ | ----------------------------------------------- |
+| `active on`        | `cmd/active`, `active: true` (starts inactive)  |
+| `active off`       | `cmd/active`, `active: false`: closes every tap |
+| `open <tap> <sec>` | `cmd/tap`, open tap 1 to 6 for that many s      |
+| `close <tap>`      | `cmd/tap`, close                                |
+| `report`           | `cmd/report`                                    |
+| `state`            | none: prints the state                          |
+| `help`             | none: lists the commands                        |
+
+Each line prints what was received (`receive <topic> <json>` for a shortcut), then every
+`publish <topic> <json> (qos, retained)` it causes or the `ignored invalid message` log line,
+then the state.
 
 **In Wokwi:**
 
 1. `pio run -e esp32-serial-commands`
 2. F1 > **Wokwi: Select Config File** > `firmware/wokwi-serial-commands/wokwi.toml`, then F1 >
    **Wokwi: Start Simulator**. Type in the serial terminal.
-3. Try: `open 1 10` (rejected `SYSTEM_INACTIVE`), `active on`, `open 1 10` (CH1 and CH7 light,
-   and both go dark after 10 s), `open 2 60` then `active off` (all dark at once), `open 7 10`
-   (rejected `UNKNOWN_TAP`), `open 1 10801` (rejected `DURATION_TOO_LONG`).
+3. Try: `open 1 10` (publishes `event/rejected` with `SYSTEM_INACTIVE`), `active on`,
+   `open 1 10` (CH1 and CH7 light, a state publish, and both go dark after 10 s with another),
+   `open 2 60` then `active off` (all dark at once), `open 7 10` (`UNKNOWN_TAP`),
+   `open 1 10801` (`DURATION_TOO_LONG`), `open 1 0` (ignored), `report`, then the raw message
+   above and one with `"commandId":"a1"` (ignored). With no input, a state publish every 60 s
+   (every 30 s while a tap is open).
 
 **On the bench** (relay board connected, no valves): `pio run -e esp32-serial-commands -t upload`,
 then `pio device monitor` and the same commands. **Flash the normal build again afterwards:**
@@ -245,5 +299,8 @@ then `pio device monitor` and the same commands. **Flash the normal build again 
 
 - **Broker hostname:** the Pi is `home-pi.local` (`DESIGN.md` §3). Broker discovery (mDNS)
   comes in a later task.
+- **MQTT client:** swap `SerialPublisher` in `main.cpp` for the client, subscribe to
+  `COMMAND_TOPICS`, call `announce()` once subscribed (not at boot), set the Last Will to
+  `buildStatus(false, …)` on `TOPIC_STATUS`, and make the `DeviceIdentity` after Wi-Fi starts.
 - **CI and `secrets.h`:** once code reads `secrets.h`, the CI job must copy it from
   `secrets.h.example` before building, since the real file is never committed.

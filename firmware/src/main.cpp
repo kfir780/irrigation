@@ -1,9 +1,12 @@
 // Firmware: fail closed at boot, task watchdog on the loop, tap logic driving
-// the relays, boot log, status LED. No Wi-Fi or MQTT yet (later tasks,
-// DESIGN.md §3): nothing can make the system active yet, so no relay opens.
+// the relays, the MQTT protocol layer, boot log, status LED. No Wi-Fi or MQTT
+// client yet (the next task, DESIGN.md §3): what would be published is printed
+// to Serial, and nothing can make the system active yet, so no relay opens.
 
 #include <Arduino.h>
 #include <blinker.h>
+#include <device_identity.h>
+#include <device_protocol.h>
 #include <driver/gpio.h>
 #include <esp_err.h>
 #include <esp_system.h>
@@ -12,6 +15,10 @@
 #include <tap_channels.h>
 #include <tap_controller.h>
 
+#include <cstring>
+#include <optional>
+
+#include "esp_random_source.h"
 #include "esp_time_source.h"
 #include "pins.h"
 #include "watchdog_config.h"
@@ -49,6 +56,29 @@ const EspTimeSource timeSource;
 Blinker blinker(timeSource, BLINK_HALF_PERIOD_US);
 // Starts inactive with every tap closed (DESIGN.md §3).
 TapController tapController(timeSource);
+
+// Prints what would be published, until the MQTT client replaces it (next
+// task), e.g. "publish irrigation/state {...} (qos 1, retained)".
+class SerialPublisher : public Publisher {
+ public:
+  void publish(const TopicSpec& spec, const char* payload) override {
+    Serial.printf("publish %s %s (qos %u%s)\n", spec.topic, payload, static_cast<unsigned>(spec.qos),
+                  spec.retain ? ", retained" : "");
+  }
+};
+
+class SerialLogger : public Logger {
+ public:
+  void log(const char* line) override { Serial.println(line); }
+};
+
+EspRandomSource randomSource;
+SerialPublisher publisher;
+SerialLogger logger;
+// Made in setup(), once the reset reason is known. The next task makes the
+// identity after Wi-Fi starts, so bootId is truly random (DESIGN.md §4).
+std::optional<DeviceIdentity> identity;
+std::optional<DeviceProtocol> protocol;
 
 // Fail closed (DESIGN.md §3): every relay off, before anything else runs.
 // Not digitalWrite(): in Arduino core 3.x it writes nothing on a pin that
@@ -146,45 +176,40 @@ void hangTestFreezeWhenDue() {
 #endif
 
 #if IRRIGATION_SERIAL_COMMANDS
-LineBuffer<64> serialLine;
+// Long enough for any valid MQTT command (MAX_COMMAND_LENGTH) plus its topic.
+constexpr size_t SERIAL_LINE_CAPACITY = 600;
+LineBuffer<SERIAL_LINE_CAPACITY> serialLine;
+uint32_t shortcutSequence = 0;
 
 void printHelp() {
-  Serial.println("commands: active on | active off | open <tap> <sec> | close <tap> | state | help");
+  Serial.println("commands: active on | active off | open <tap> <sec> | close <tap> | report | state | help");
+  Serial.println(R"(or an MQTT message: cmd/tap {"commandId":"<uuid>","action":"open","tapId":1,"durationSec":10})");
 }
 
-void printResult(CommandResult result) {
-  switch (result.outcome) {
-    case CommandResult::Outcome::Changed:
-      Serial.println("changed");
-      break;
-    case CommandResult::Outcome::Unchanged:
-      Serial.println("unchanged");
-      break;
-    case CommandResult::Outcome::Rejected:
-      Serial.printf("rejected %s\n", rejectionReasonName(result.reason));
-      break;
-  }
-}
-
-void runSerialCommand(const SerialCommand& command) {
+// Everything goes through the protocol layer, as if it came over MQTT, so the
+// terminal shows exactly what the device would publish.
+void runSerialCommand(const char* line, const SerialCommand& command) {
+  char payload[MAX_COMMAND_LENGTH];
   switch (command.kind) {
     case SerialCommand::Kind::Help:
       printHelp();
       return;
     case SerialCommand::Kind::State:
+      logState();
+      return;
+    case SerialCommand::Kind::Mqtt:
+      protocol->receive(command.topic, line + command.payloadOffset, std::strlen(line + command.payloadOffset));
       break;
     case SerialCommand::Kind::ActiveOn:
-      printResult(tapController.setActive(true));
-      break;
     case SerialCommand::Kind::ActiveOff:
-      printResult(tapController.setActive(false));
-      break;
     case SerialCommand::Kind::Open:
-      printResult(tapController.open(command.tapId, command.durationSec));
-      break;
     case SerialCommand::Kind::Close:
-      printResult(tapController.close(command.tapId));
+    case SerialCommand::Kind::Report: {
+      const TopicSpec* topic = shortcutMessage(command, ++shortcutSequence, payload, sizeof(payload));
+      Serial.printf("receive %s %s\n", topic->topic, payload);
+      protocol->receive(topic->topic, payload, std::strlen(payload));
       break;
+    }
     case SerialCommand::Kind::Invalid:
       Serial.print("unknown command; ");
       printHelp();
@@ -201,14 +226,14 @@ void readSerialCommands() {
       return;
     }
     switch (serialLine.push(static_cast<char>(c))) {
-      case LineBuffer<64>::Result::Line:
+      case LineBuffer<SERIAL_LINE_CAPACITY>::Result::Line:
         Serial.printf("> %s\n", serialLine.line());
-        runSerialCommand(parseSerialCommand(serialLine.line()));
+        runSerialCommand(serialLine.line(), parseSerialCommand(serialLine.line()));
         break;
-      case LineBuffer<64>::Result::TooLong:
-        Serial.println("line too long (max 64 characters)");
+      case LineBuffer<SERIAL_LINE_CAPACITY>::Result::TooLong:
+        Serial.printf("line too long (max %u characters)\n", static_cast<unsigned>(SERIAL_LINE_CAPACITY));
         break;
-      case LineBuffer<64>::Result::Pending:
+      case LineBuffer<SERIAL_LINE_CAPACITY>::Result::Pending:
         break;
     }
   }
@@ -234,6 +259,11 @@ void setup() {
   Serial.printf("all %u relays off (off level %lu), watchdog %lu ms\n", static_cast<unsigned>(RELAY_COUNT),
                 static_cast<unsigned long>(RELAY_OFF_LEVEL), static_cast<unsigned long>(WATCHDOG_TIMEOUT_MS));
   logState();
+
+  identity.emplace(randomSource, timeSource, resetReasonName(reason));
+  protocol.emplace(tapController, timeSource, *identity, publisher, logger);
+  // As if just connected: the next task calls this once subscribed.
+  protocol->announce();
 #if IRRIGATION_SERIAL_COMMANDS
   printHelp();
 #endif
@@ -254,9 +284,9 @@ void loop() {
   readSerialCommands();
 #endif
 
-  if (tapController.tick()) {
-    logState();
-  }
+  // Closes the taps whose time is up, and publishes the state on a change or
+  // when it is due.
+  protocol->tick();
 
   RelayChannels channels = relayChannels(tapController);
 #if IRRIGATION_HANG_TEST
