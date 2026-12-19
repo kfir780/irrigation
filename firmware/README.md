@@ -6,32 +6,34 @@ contract in `DESIGN.md` §4. It cannot import `packages/contract`.
 
 - It's built and flashed from a PC and never runs on the Pi.
 - **For now:** at boot it sets all 8 relay pins to off (fail closed), puts the loop on the task
-  watchdog, logs the reset reason to Serial and blinks the built-in LED. Wi-Fi, MQTT and the
-  taps come in later tasks.
+  watchdog, logs the reset reason to Serial and blinks the built-in LED. The tap logic drives
+  the relays, but it starts inactive and nothing can activate it until MQTT exists (a later
+  task, with Wi-Fi), so the normal build never opens a relay.
 - **Can't be verified without hardware.** Compiling and the native tests prove neither that no
   relay clicks during boot nor that the relay board really switches off. Those are bench tests
   (`DESIGN.md` §10).
 
 ## Layout
 
-| Path                         | What                                                                                                           |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `platformio.ini`             | Environments `esp32` (the board), `esp32-hang-test` (bench and Wokwi only) and `native` (unit tests on the PC) |
-| `include/pins.h`             | Relay pins, relay off level and drive mode, status LED                                                         |
-| `include/watchdog_config.h`  | Task watchdog timeout and the idle tasks it watches                                                            |
-| `src/`                       | `main.cpp` and the ESP32-only code                                                                             |
-| `lib/logic/`                 | Logic with no Arduino code, so it's tested on the PC                                                           |
-| `test/`                      | Unity tests, run on the PC (`env:native`); `test/stubs/` stands in for ESP-IDF headers                         |
-| `secrets.h.example`          | Copy to `secrets.h` (gitignored). Nothing reads it yet                                                         |
-| `wokwi.toml`, `diagram.json` | Wokwi simulation: LEDs in place of the relays                                                                  |
-| `wokwi-hang-test/`           | Wokwi config for the hang test, with a copy of `diagram.json`                                                  |
+| Path                         | What                                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `platformio.ini`             | Environments `esp32` (the board), `esp32-hang-test` and `esp32-serial-commands` (bench and Wokwi only) and `native` (unit tests on the PC) |
+| `include/pins.h`             | Relay pins, relay off level and drive mode, status LED                                                                                     |
+| `include/watchdog_config.h`  | Task watchdog timeout and the idle tasks it watches                                                                                        |
+| `src/`                       | `main.cpp` and the ESP32-only code                                                                                                         |
+| `lib/logic/`                 | Logic with no Arduino code, so it's tested on the PC: tap logic, tap-to-channel mapping, contract constants                                |
+| `test/`                      | Unity tests, run on the PC (`env:native`); `test/stubs/` stands in for ESP-IDF headers                                                     |
+| `secrets.h.example`          | Copy to `secrets.h` (gitignored). Nothing reads it yet                                                                                     |
+| `wokwi.toml`, `diagram.json` | Wokwi simulation: LEDs in place of the relays                                                                                              |
+| `wokwi-hang-test/`           | Wokwi config for the hang test, with a copy of `diagram.json`                                                                              |
+| `wokwi-serial-commands/`     | Wokwi config for the serial command build, with a copy of `diagram.json`                                                                   |
 
 ## Board and wiring
 
 30-pin ESP32 DevKit (DOIT DevKit V1 style), ESP-WROOM-32 (no PSRAM), CP2102 USB-serial,
 micro-USB. PlatformIO board: `esp32dev`.
 
-| Relay channel | Use (planned)  | GPIO | Board label |
+| Relay channel | Use            | GPIO | Board label |
 | ------------- | -------------- | ---- | ----------- |
 | CH1           | Tap 1          | 16   | RX2         |
 | CH2           | Tap 2          | 17   | TX2         |
@@ -181,6 +183,63 @@ only. If Wokwi can't find the firmware through the `../` path, set `firmware` an
 then `pio device monitor`. Check that CH8 clicks on at 15 s and drops after the watchdog reset,
 that CH1 to CH7 never click across several reboots, and that the log says
 `reset reason WATCHDOG`. **Flash the normal build again afterwards:** `pio run -e esp32 -t upload`.
+
+## Tap logic
+
+`lib/logic/tap_controller.h` is the ESP32's tap behaviour (`DESIGN.md` §3, §4), pure C++ and
+tested on the PC. It mirrors `SimulatedDevice` in `apps/simulator/src/device.ts`, and its tests
+are ported from `device.test.ts`.
+
+- `open(tap, sec)` sets the remaining time (replace, also when already open). `close(tap)` is
+  idempotent. Going inactive closes every tap at once. A timer that ends closes its tap.
+- Rejections, in this order: `UNKNOWN_TAP`, `DURATION_TOO_LONG`, `SYSTEM_INACTIVE`. Close is
+  never rejected for being inactive.
+- The main tap is derived: open only while active and at least one zone tap is open. Tap id 7
+  is `UNKNOWN_TAP`, so it can't be commanded.
+- `remainingSec` is rounded up. Time comes from the injected 64-bit `TimeSource`.
+- It starts inactive with every tap closed. Each call says whether the state changed.
+- **Mapping, only in `lib/logic/tap_channels.h`:** taps 1 to 6 on CH1 to CH6, main on CH7, CH8
+  always off. `loop()` writes every relay from it on every pass, after commands and timers, so
+  the outputs always follow the logic. Every state change is logged as one line, e.g.
+  `state: active, open 1 (57 s), main open`.
+
+**Constants shared with `packages/contract`:** the firmware can't import the contract, so
+`lib/logic/contract_constants.h` keeps a copy (`COMMAND_MAX_DURATION_SEC`, the rejection
+reason names). `packages/contract/src/firmware-sync.test.ts` (in `pnpm test` and CI) fails if
+a number there differs from `packages/contract/src/constants.ts`, or if the rejection or reset
+reason names differ from the contract's schemas. Write numbers there as plain literals with the
+contract's exact names.
+
+### Serial commands (Wokwi and bench only, never with valves connected)
+
+`env:esp32-serial-commands` is the same firmware plus commands typed in the serial terminal,
+to drive the tap logic before MQTT exists. The command code is compiled only with
+`-DIRRIGATION_SERIAL_COMMANDS=1`, which only that environment sets, so the normal build
+doesn't contain it. It prints `*** SERIAL COMMAND BUILD: NOT FOR USE WITH VALVES ***` at boot.
+
+| Command            | What it does                              |
+| ------------------ | ----------------------------------------- |
+| `active on`        | System active (it starts inactive)        |
+| `active off`       | System inactive: closes every tap at once |
+| `open <tap> <sec>` | Opens tap 1 to 6 for that many seconds    |
+| `close <tap>`      | Closes the tap                            |
+| `state`            | Prints the state                          |
+| `help`             | Lists the commands                        |
+
+Each command prints its result (`changed`, `unchanged` or `rejected <REASON>`), then the state.
+
+**In Wokwi:**
+
+1. `pio run -e esp32-serial-commands`
+2. F1 > **Wokwi: Select Config File** > `firmware/wokwi-serial-commands/wokwi.toml`, then F1 >
+   **Wokwi: Start Simulator**. Type in the serial terminal.
+3. Try: `open 1 10` (rejected `SYSTEM_INACTIVE`), `active on`, `open 1 10` (CH1 and CH7 light,
+   and both go dark after 10 s), `open 2 60` then `active off` (all dark at once), `open 7 10`
+   (rejected `UNKNOWN_TAP`), `open 1 10801` (rejected `DURATION_TOO_LONG`).
+
+**On the bench** (relay board connected, no valves): `pio run -e esp32-serial-commands -t upload`,
+then `pio device monitor` and the same commands. **Flash the normal build again afterwards:**
+`pio run -e esp32 -t upload`.
 
 ## Notes for later tasks
 
