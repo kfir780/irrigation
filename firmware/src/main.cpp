@@ -1,13 +1,13 @@
 // Firmware: fail closed at boot, task watchdog on the loop, tap logic driving
-// the relays, the MQTT protocol layer, Wi-Fi with a setup portal, boot log,
-// status LED. No MQTT client yet (the next task, DESIGN.md §3): what would be
-// published is printed to Serial, and nothing can make the system active yet,
-// so no relay opens.
+// the relays, the MQTT protocol layer and client, Wi-Fi with a setup portal,
+// the active flag in flash, boot log, status LED (DESIGN.md §3, §4).
 
 #include <Arduino.h>
 #include <WiFi.h>
 #include <device_identity.h>
+#include <active_flag_store.h>
 #include <device_protocol.h>
+#include <esp_heap_caps.h>
 #include <driver/gpio.h>
 #include <esp_err.h>
 #include <esp_system.h>
@@ -24,6 +24,8 @@
 
 #include "esp_random_source.h"
 #include "esp_time_source.h"
+#include "mqtt_link.h"
+#include "nvs_active_storage.h"
 #include "pins.h"
 #include "settings_store.h"
 #include "setup_portal.h"
@@ -35,6 +37,9 @@
 #endif
 #include "../secrets.h"
 
+static_assert(MQTT_PAYLOAD_CAPACITY == MAX_COMMAND_LENGTH && MQTT_PAYLOAD_CAPACITY == MAX_PAYLOAD_LENGTH,
+              "the MQTT queues must hold every command and every payload the protocol builds");
+static_assert(sizeof(MQTT_USERNAME) > 1, "MQTT_USERNAME is empty (secrets.h)");
 static_assert(sizeof(SETUP_AP_PASSWORD) - 1 >= 8, "SETUP_AP_PASSWORD needs at least 8 characters (WPA2)");
 static_assert(sizeof(SETUP_AP_PASSWORD) - 1 <= 63, "SETUP_AP_PASSWORD has at most 63 characters (WPA2)");
 
@@ -66,13 +71,26 @@ StatusLed statusLed(timeSource);
 // Starts inactive with every tap closed (DESIGN.md §3).
 TapController tapController(timeSource);
 
-// Prints what would be published, until the MQTT client replaces it (next
-// task), e.g. "publish irrigation/state {...} (qos 1, retained)".
-class SerialPublisher : public Publisher {
+MqttLink mqttLink(timeSource);
+// What loop() knows of the connection, from the link's queue: publishes are
+// made only while connected, tagged with the connection they are for.
+bool mqttConnected = false;
+uint32_t mqttGeneration = 0;
+
+// Hands every publish to the MQTT link, and logs it, e.g.
+// "publish irrigation/state {...} (qos 1, retained)". Nothing is kept for
+// later while MQTT is down: announce() sends a fresh state on every connect.
+class MqttPublisher : public Publisher {
  public:
   void publish(const TopicSpec& spec, const char* payload) override {
-    Serial.printf("publish %s %s (qos %u%s)\n", spec.topic, payload, static_cast<unsigned>(spec.qos),
-                  spec.retain ? ", retained" : "");
+    const char* outcome = "";
+    if (!mqttConnected) {
+      outcome = ", not sent: MQTT down";
+    } else if (!mqttLink.send(spec, mqttGeneration, payload)) {
+      outcome = ", not sent: queue full";
+    }
+    Serial.printf("publish %s %s (qos %u%s%s)\n", spec.topic, payload, static_cast<unsigned>(spec.qos),
+                  spec.retain ? ", retained" : "", outcome);
   }
 };
 
@@ -82,13 +100,15 @@ class SerialLogger : public Logger {
 };
 
 EspRandomSource randomSource;
-SerialPublisher publisher;
+MqttPublisher publisher;
 SerialLogger logger;
 // Made in setup() after Wi-Fi has started, so bootId is truly random
 // (DESIGN.md §4).
 std::optional<DeviceIdentity> identity;
 std::optional<DeviceProtocol> protocol;
 
+NvsActiveStorage activeStorage;
+ActiveFlagStore activeFlag(activeStorage);
 const SettingsStore settingsStore;
 NetworkSettings networkSettings;
 std::optional<NetworkSupervisor> network;
@@ -354,13 +374,59 @@ void runNetwork() {
   }
 }
 
+// Once a minute: the slowest loop() pass, and the heap, which must stay stable
+// while MQTT clients are made and destroyed on every reconnect (README, MQTT).
 void logSlowestPass(int64_t passStartUs) {
   const int64_t nowUs = timeSource.nowUs();
   slowestPass.record(passStartUs, nowUs);
   int64_t slowestUs = 0;
   if (slowestPass.report(nowUs, slowestUs)) {
-    Serial.printf("loop: slowest pass %lu ms in the last minute\n", static_cast<unsigned long>(slowestUs / 1000));
+    Serial.printf("loop: slowest pass %lu ms in the last minute; heap free %lu, largest block %lu, lowest %lu bytes\n",
+                  static_cast<unsigned long>(slowestUs / 1000), static_cast<unsigned long>(ESP.getFreeHeap()),
+                  static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)),
+                  static_cast<unsigned long>(ESP.getMinFreeHeap()));
   }
+}
+
+// What came from the broker: at most a few items per pass, so loop() stays
+// short. Only loop() touches the protocol and the tap controller.
+void readMqtt() {
+  constexpr int MAX_ITEMS_PER_PASS = 4;
+  static InboundItem item;  // Too big for the loop task's stack to spare.
+  for (int i = 0; i < MAX_ITEMS_PER_PASS && mqttLink.receive(item); ++i) {
+    switch (item.kind) {
+      case InboundItem::Kind::Connected:
+        mqttConnected = true;
+        mqttGeneration = item.generation;
+        Serial.printf("mqtt: connected to %s\n", networkSettings.brokerHost.c_str());
+        protocol->announce();
+        break;
+      case InboundItem::Kind::Disconnected:
+        if (mqttConnected && item.generation == mqttGeneration) {
+          mqttConnected = false;
+          Serial.println("mqtt: disconnected");
+        }
+        break;
+      case InboundItem::Kind::Message:
+        protocol->receive(item.topic, item.payload, item.length);
+        break;
+    }
+  }
+  const uint32_t dropped = mqttLink.takeInboundDropped();
+  if (dropped > 0) {
+    Serial.printf("mqtt: %lu received messages dropped, queue full\n", static_cast<unsigned long>(dropped));
+  }
+}
+
+// Saves the mode when a command changed it (only then: flash wear).
+void saveActiveFlag() {
+  const bool active = tapController.active();
+  static bool lastFailed = false;
+  const bool ok = activeFlag.update(active);
+  if (!ok && !lastFailed) {
+    Serial.println("active flag: could not save to flash; trying again");
+  }
+  lastFailed = !ok;
 }
 
 }  // namespace
@@ -392,11 +458,21 @@ void setup() {
   network.emplace(networkSettings.hasWifi());
   pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
 
+  // Inactive if never stored; the retained cmd/active corrects it once MQTT
+  // connects (DESIGN.md §3).
+  const bool storedActive = activeFlag.load();
+  tapController.setActive(storedActive);
+  Serial.printf("active flag from flash: %s\n", storedActive ? "active" : "inactive");
+
   // After startWifi(): esp_random() is truly random only with the radio on.
   identity.emplace(randomSource, timeSource, resetReasonName(reason));
   protocol.emplace(tapController, timeSource, *identity, publisher, logger);
-  // As if just connected: the next task calls this once subscribed.
-  protocol->announce();
+  // announce() follows every MQTT connect (readMqtt()).
+  if (!mqttLink.begin(networkSettings.brokerHost, MQTT_USERNAME, MQTT_PASSWORD)) {
+    Serial.println("mqtt: could not start the link task; restarting");
+    Serial.flush();
+    ESP.restart();
+  }
 #if IRRIGATION_SERIAL_COMMANDS
   printHelp();
 #endif
@@ -411,13 +487,16 @@ void loop() {
   // more than 2 s (README, Watchdog).
   ESP_ERROR_CHECK(esp_task_wdt_reset());
 
-  // Commands first, then the network (setup mode closes every tap), then the
-  // timers, then the relays: an open that has already ended (0 s) is closed by
-  // tick() before it can reach a relay.
+  // Commands first (serial, then MQTT), then the network (setup mode closes
+  // every tap), then the timers, then the relays: an open that has already
+  // ended (0 s) is closed by tick() before it can reach a relay.
 #if IRRIGATION_SERIAL_COMMANDS
   readSerialCommands();
 #endif
+  readMqtt();
+  saveActiveFlag();
   runNetwork();
+  mqttLink.setNetworkAllowed(WiFi.isConnected() && !network->inPortal());
 
   // Closes the taps whose time is up, and publishes the state on a change or
   // when it is due.
@@ -432,7 +511,7 @@ void loop() {
 #if IRRIGATION_HANG_TEST
   const LedPattern ledPattern = LedPattern::HangTest;
 #else
-  const LedPattern ledPattern = networkLedPattern(network->inPortal(), WiFi.isConnected());
+  const LedPattern ledPattern = networkLedPattern(network->inPortal(), WiFi.isConnected(), mqttConnected);
 #endif
   if (statusLed.update(ledPattern)) {
     digitalWrite(STATUS_LED_PIN, statusLed.isOn() ? HIGH : LOW);
