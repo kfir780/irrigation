@@ -1,0 +1,7 @@
+# Wokwi for VS Code, serial commands (README, Tap logic): runs the firmware built by
+# `pio run -e esp32-serial-commands`. Choose it with F1 > "Wokwi: Select Config File".
+# diagram.json here must stay identical to ../diagram.json (CI checks it).
+[wokwi]
+version = 1
+firmware = "../.pio/build/esp32-serial-commands/firmware.bin"
+elf = "../.pio/build/esp32-serial-commands/firmware.elf"

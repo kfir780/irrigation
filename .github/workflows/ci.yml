@@ -106,9 +106,13 @@ jobs:
       - name: Build (esp32-hang-test)
         if: ${{ !cancelled() }}
         run: pio run -e esp32-hang-test
-      - name: Wokwi hang test diagram matches diagram.json
+      # The serial command build (Wokwi and bench only), for the same reason.
+      - name: Build (esp32-serial-commands)
         if: ${{ !cancelled() }}
-        run: cmp diagram.json wokwi-hang-test/diagram.json
+        run: pio run -e esp32-serial-commands
+      - name: Wokwi diagram copies match diagram.json
+        if: ${{ !cancelled() }}
+        run: for copy in wokwi-*/diagram.json; do cmp diagram.json "$copy"; done
       - name: Unit tests (native)
         if: ${{ !cancelled() }}
         run: pio test -e native

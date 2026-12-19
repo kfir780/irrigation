@@ -5,8 +5,9 @@
 
 // Board: 30-pin ESP32 DevKit (DOIT DevKit V1 style), ESP-WROOM-32.
 // Relay board: 8 channels. All 8 are set to off at boot, the unused one too.
-// Which tap is on which channel is set only here, in a later task
-// (DESIGN.md §6); the plan is taps 1 to 6 on CH1 to CH6 and the main tap on CH7.
+// This is the channel-to-GPIO table. Which tap is on which channel is set only
+// in lib/logic/tap_channels.h (DESIGN.md §6): taps 1 to 6 on CH1 to CH6, the
+// main tap on CH7, CH8 unused.
 //
 //                CH1          CH2          CH3          CH4          CH5          CH6          CH7          CH8 (unused)
 // Board label:   RX2          TX2          D18          D19          D23          D25          D26          D27

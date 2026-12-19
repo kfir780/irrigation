@@ -1,5 +1,6 @@
-// Firmware: fail closed at boot, task watchdog on the loop, boot log, status LED.
-// No Wi-Fi or MQTT yet (later tasks, DESIGN.md §3).
+// Firmware: fail closed at boot, task watchdog on the loop, tap logic driving
+// the relays, boot log, status LED. No Wi-Fi or MQTT yet (later tasks,
+// DESIGN.md §3): nothing can make the system active yet, so no relay opens.
 
 #include <Arduino.h>
 #include <blinker.h>
@@ -8,6 +9,8 @@
 #include <esp_system.h>
 #include <esp_task_wdt.h>
 #include <reset_reason.h>
+#include <tap_channels.h>
+#include <tap_controller.h>
 
 #include "esp_time_source.h"
 #include "pins.h"
@@ -17,9 +20,19 @@
 #define IRRIGATION_HANG_TEST 0
 #endif
 
+#ifndef IRRIGATION_SERIAL_COMMANDS
+#define IRRIGATION_SERIAL_COMMANDS 0
+#endif
+
 #if IRRIGATION_HANG_TEST
 #include <hang_test_trigger.h>
 #endif
+
+#if IRRIGATION_SERIAL_COMMANDS
+#include <serial_command.h>
+#endif
+
+static_assert(RELAY_CHANNEL_COUNT == RELAY_COUNT, "the tap mapping and pins.h must agree on the channel count");
 
 namespace {
 
@@ -30,8 +43,12 @@ constexpr int64_t BLINK_HALF_PERIOD_US = 100 * 1000;
 constexpr int64_t BLINK_HALF_PERIOD_US = 500 * 1000;
 #endif
 
+constexpr uint32_t RELAY_ON_LEVEL = RELAY_OFF_LEVEL ? 0 : 1;
+
 const EspTimeSource timeSource;
 Blinker blinker(timeSource, BLINK_HALF_PERIOD_US);
+// Starts inactive with every tap closed (DESIGN.md §3).
+TapController tapController(timeSource);
 
 // Fail closed (DESIGN.md §3): every relay off, before anything else runs.
 // Not digitalWrite(): in Arduino core 3.x it writes nothing on a pin that
@@ -72,27 +89,127 @@ void startWatchdog() {
   ESP_ERROR_CHECK(esp_task_wdt_add(nullptr));
 }
 
+// Writes every relay from the channels, on every loop pass, so the outputs
+// always follow the tap logic.
+void applyRelays(const RelayChannels& channels) {
+  for (size_t channel = 0; channel < RELAY_CHANNEL_COUNT; ++channel) {
+    ESP_ERROR_CHECK(gpio_set_level(RELAY_PINS[channel], channels[channel] ? RELAY_ON_LEVEL : RELAY_OFF_LEVEL));
+  }
+}
+
+// One line, e.g. "state: active, open 1 (57 s), 3 (600 s), main open".
+void logState() {
+  Serial.print("state: ");
+  Serial.print(tapController.active() ? "active" : "inactive");
+  bool anyOpen = false;
+  for (int32_t tapId = 1; tapId <= ZONE_TAP_COUNT; ++tapId) {
+    if (tapController.isOpen(tapId)) {
+      Serial.printf("%s %ld (%lu s)", anyOpen ? "," : ", open", static_cast<long>(tapId),
+                    static_cast<unsigned long>(tapController.remainingSec(tapId)));
+      anyOpen = true;
+    }
+  }
+  Serial.println(anyOpen ? ", main open" : ", no tap open");
+}
+
 #if IRRIGATION_HANG_TEST
 // CH8 has no valve on it.
-constexpr gpio_num_t HANG_TEST_RELAY_PIN = RELAY_PINS[RELAY_COUNT - 1];
-constexpr uint32_t RELAY_ON_LEVEL = RELAY_OFF_LEVEL ? 0 : 1;
+constexpr size_t HANG_TEST_CHANNEL = RELAY_CHANNEL_COUNT - 1;
 bool hangTestRelayOn = false;
 
-// Turns CH8 on, then freezes the loop without feeding the watchdog.
-void runHangTest() {
-  const HangTestStep step = hangTestStep(timeSource.nowUs());
-  if (step != HangTestStep::Running && !hangTestRelayOn) {
-    ESP_ERROR_CHECK(gpio_set_level(HANG_TEST_RELAY_PIN, RELAY_ON_LEVEL));
+// Turns CH8 on from HANG_TEST_RELAY_ON_AT_US. The relays follow the channels on
+// every pass, so CH8 is set in the channels, not on the pin.
+void hangTestSetChannels(RelayChannels& channels) {
+  if (hangTestStep(timeSource.nowUs()) == HangTestStep::Running) {
+    return;
+  }
+  channels[HANG_TEST_CHANNEL] = true;
+  if (!hangTestRelayOn) {
     hangTestRelayOn = true;
     Serial.println("HANG TEST: CH8 on");
   }
-  if (step == HangTestStep::Hang) {
-    Serial.printf("HANG TEST: freezing loop now; the watchdog resets the chip in %lu ms\n",
-                  static_cast<unsigned long>(WATCHDOG_TIMEOUT_MS));
-    Serial.flush();
-    // volatile, so the compiler keeps the endless loop.
-    volatile bool frozen = true;
-    while (frozen) {
+}
+
+// Freezes the loop without feeding the watchdog, after CH8 has been on.
+void hangTestFreezeWhenDue() {
+  if (hangTestStep(timeSource.nowUs()) != HangTestStep::Hang) {
+    return;
+  }
+  Serial.printf("HANG TEST: freezing loop now; the watchdog resets the chip in %lu ms\n",
+                static_cast<unsigned long>(WATCHDOG_TIMEOUT_MS));
+  Serial.flush();
+  // volatile, so the compiler keeps the endless loop.
+  volatile bool frozen = true;
+  while (frozen) {
+  }
+}
+#endif
+
+#if IRRIGATION_SERIAL_COMMANDS
+LineBuffer<64> serialLine;
+
+void printHelp() {
+  Serial.println("commands: active on | active off | open <tap> <sec> | close <tap> | state | help");
+}
+
+void printResult(CommandResult result) {
+  switch (result.outcome) {
+    case CommandResult::Outcome::Changed:
+      Serial.println("changed");
+      break;
+    case CommandResult::Outcome::Unchanged:
+      Serial.println("unchanged");
+      break;
+    case CommandResult::Outcome::Rejected:
+      Serial.printf("rejected %s\n", rejectionReasonName(result.reason));
+      break;
+  }
+}
+
+void runSerialCommand(const SerialCommand& command) {
+  switch (command.kind) {
+    case SerialCommand::Kind::Help:
+      printHelp();
+      return;
+    case SerialCommand::Kind::State:
+      break;
+    case SerialCommand::Kind::ActiveOn:
+      printResult(tapController.setActive(true));
+      break;
+    case SerialCommand::Kind::ActiveOff:
+      printResult(tapController.setActive(false));
+      break;
+    case SerialCommand::Kind::Open:
+      printResult(tapController.open(command.tapId, command.durationSec));
+      break;
+    case SerialCommand::Kind::Close:
+      printResult(tapController.close(command.tapId));
+      break;
+    case SerialCommand::Kind::Invalid:
+      Serial.print("unknown command; ");
+      printHelp();
+      return;
+  }
+  logState();
+}
+
+// Reads only what has arrived, so it never blocks the loop.
+void readSerialCommands() {
+  while (Serial.available() > 0) {
+    const int c = Serial.read();
+    if (c < 0) {
+      return;
+    }
+    switch (serialLine.push(static_cast<char>(c))) {
+      case LineBuffer<64>::Result::Line:
+        Serial.printf("> %s\n", serialLine.line());
+        runSerialCommand(parseSerialCommand(serialLine.line()));
+        break;
+      case LineBuffer<64>::Result::TooLong:
+        Serial.println("line too long (max 64 characters)");
+        break;
+      case LineBuffer<64>::Result::Pending:
+        break;
     }
   }
 }
@@ -108,11 +225,18 @@ void setup() {
 #if IRRIGATION_HANG_TEST
   Serial.println("*** HANG TEST BUILD: NOT FOR USE WITH VALVES ***");
 #endif
+#if IRRIGATION_SERIAL_COMMANDS
+  Serial.println("*** SERIAL COMMAND BUILD: NOT FOR USE WITH VALVES ***");
+#endif
   const esp_reset_reason_t reason = esp_reset_reason();
   Serial.printf("irrigation firmware: boot, reset reason %s (raw %d)\n", resetReasonName(reason),
                 static_cast<int>(reason));
   Serial.printf("all %u relays off (off level %lu), watchdog %lu ms\n", static_cast<unsigned>(RELAY_COUNT),
                 static_cast<unsigned long>(RELAY_OFF_LEVEL), static_cast<unsigned long>(WATCHDOG_TIMEOUT_MS));
+  logState();
+#if IRRIGATION_SERIAL_COMMANDS
+  printHelp();
+#endif
 
   pinMode(STATUS_LED_PIN, OUTPUT);
   digitalWrite(STATUS_LED_PIN, LOW);
@@ -124,11 +248,27 @@ void loop() {
   // more than 2 s (README, Watchdog).
   ESP_ERROR_CHECK(esp_task_wdt_reset());
 
+  // Commands first, then the timers, then the relays: an open that has already
+  // ended (0 s) is closed by tick() before it can reach a relay.
+#if IRRIGATION_SERIAL_COMMANDS
+  readSerialCommands();
+#endif
+
+  if (tapController.tick()) {
+    logState();
+  }
+
+  RelayChannels channels = relayChannels(tapController);
+#if IRRIGATION_HANG_TEST
+  hangTestSetChannels(channels);
+#endif
+  applyRelays(channels);
+
   if (blinker.update()) {
     digitalWrite(STATUS_LED_PIN, blinker.isOn() ? HIGH : LOW);
   }
 
 #if IRRIGATION_HANG_TEST
-  runHangTest();
+  hangTestFreezeWhenDue();
 #endif
 }
