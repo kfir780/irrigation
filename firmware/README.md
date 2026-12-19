@@ -5,24 +5,26 @@ PlatformIO project, Arduino framework (Arduino core 3.3.13 through
 contract in `DESIGN.md` §4. It cannot import `packages/contract`.
 
 - It's built and flashed from a PC and never runs on the Pi.
-- **Skeleton only, for now:** at boot it sets all 8 relay pins to off (fail closed), logs to
-  Serial and blinks the built-in LED. Wi-Fi, MQTT, the watchdog and the taps come in later
-  tasks.
+- **For now:** at boot it sets all 8 relay pins to off (fail closed), puts the loop on the task
+  watchdog, logs the reset reason to Serial and blinks the built-in LED. Wi-Fi, MQTT and the
+  taps come in later tasks.
 - **Can't be verified without hardware.** Compiling and the native tests prove neither that no
   relay clicks during boot nor that the relay board really switches off. Those are bench tests
   (`DESIGN.md` §10).
 
 ## Layout
 
-| Path                         | What                                                                 |
-| ---------------------------- | -------------------------------------------------------------------- |
-| `platformio.ini`             | Environments `esp32` (the board) and `native` (unit tests on the PC) |
-| `include/pins.h`             | Relay pins, relay off level and drive mode, status LED               |
-| `src/`                       | `main.cpp` and the ESP32-only code                                   |
-| `lib/logic/`                 | Logic with no Arduino or ESP-IDF code, so it's tested on the PC      |
-| `test/`                      | Unity tests, run on the PC (`env:native`)                            |
-| `secrets.h.example`          | Copy to `secrets.h` (gitignored). Nothing reads it yet               |
-| `wokwi.toml`, `diagram.json` | Wokwi simulation: LEDs in place of the relays                        |
+| Path                         | What                                                                                                           |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `platformio.ini`             | Environments `esp32` (the board), `esp32-hang-test` (bench and Wokwi only) and `native` (unit tests on the PC) |
+| `include/pins.h`             | Relay pins, relay off level and drive mode, status LED                                                         |
+| `include/watchdog_config.h`  | Task watchdog timeout and the idle tasks it watches                                                            |
+| `src/`                       | `main.cpp` and the ESP32-only code                                                                             |
+| `lib/logic/`                 | Logic with no Arduino code, so it's tested on the PC                                                           |
+| `test/`                      | Unity tests, run on the PC (`env:native`); `test/stubs/` stands in for ESP-IDF headers                         |
+| `secrets.h.example`          | Copy to `secrets.h` (gitignored). Nothing reads it yet                                                         |
+| `wokwi.toml`, `diagram.json` | Wokwi simulation: LEDs in place of the relays                                                                  |
+| `wokwi-hang-test/`           | Wokwi config for the hang test, with a copy of `diagram.json`                                                  |
 
 ## Board and wiring
 
@@ -126,9 +128,63 @@ board's blue LED (D2) blinks once a second, and the Serial log appears in the te
    If the upload stops at `Connecting...`, hold the board's **BOOT** button until it starts
    writing. Leave the monitor with Ctrl+C.
 
+## Watchdog
+
+The ESP-IDF task watchdog watches the loop task (`DESIGN.md` §3). If `loop()` isn't called
+again within **5 s** (`WATCHDOG_TIMEOUT_MS`), the chip panics and reboots, and boots fail closed.
+The boot log then says `reset reason WATCHDOG`.
+
+- **Boot order:** relays off first, then the watchdog, then Serial and the log.
+- `loop()` feeds the watchdog once, at its start, and nowhere else.
+- It also watches CPU 0's idle task, but never CPU 1's: `loop()` runs on CPU 1 and never
+  blocks, so CPU 1's idle task never runs.
+- **Rule: nothing in `loop()` may block for more than 2 s.** Known constraints for later tasks:
+  - WiFiManager (the setup access point) must run **non-blocking** (its blocking `autoConnect()`
+    portal would trip the watchdog).
+  - The broker's mDNS lookup takes about 2 s, so it must not block `loop()`.
+- **Expected, to confirm on the bench: GPIO levels are kept through a watchdog reset.** ESP-IDF's
+  panic restart (`esp_restart_noos()`) resets the CPUs and some peripherals but not the GPIOs.
+  So a relay that was on would stay on for about a second, until `setup()` sets every relay off
+  again. A relay that was off would stay off and not click.
+
+### Hang test (bench and Wokwi only, never with valves connected)
+
+`env:esp32-hang-test` is the same firmware plus a forced hang. The hang code is compiled only
+with `-DIRRIGATION_HANG_TEST=1`, which only that environment sets, so the normal `esp32` build
+doesn't contain it. It prints `*** HANG TEST BUILD: NOT FOR USE WITH VALVES ***` at boot and
+blinks the blue LED fast (5 times a second). Then:
+
+| Uptime | What happens                                                        |
+| ------ | ------------------------------------------------------------------- |
+| 15 s   | `HANG TEST: CH8 on`. CH8 (no valve on it) turns on                  |
+| 20 s   | `HANG TEST: freezing loop now`. The loop stops feeding the watchdog |
+| ~25 s  | The task watchdog fires and the chip reboots                        |
+| After  | `reset reason WATCHDOG`, all relays off, and the cycle starts again |
+
+It keeps rebooting about every 25 s, so the same build also covers the bench test "reboot
+repeatedly, no relay clicks".
+
+**In Wokwi:**
+
+1. `pio run -e esp32-hang-test`
+2. F1 > **Wokwi: Select Config File** > `firmware/wokwi-hang-test/wokwi.toml`, then F1 >
+   **Wokwi: Start Simulator**. Select `firmware/wokwi.toml` again for the normal build.
+3. Check: CH8's LED lights at 15 s, the watchdog message and a reboot follow about 5 s after the
+   "freezing" line, the next boot says `reset reason WATCHDOG`, CH8 is dark again, and CH1 to
+   CH7 stay dark the whole time.
+
+If Wokwi doesn't reset the chip or reports another reason, that part is checked on the bench
+only. If Wokwi can't find the firmware through the `../` path, set `firmware` and `elf` in
+`firmware/wokwi.toml` to `.pio/build/esp32-hang-test/...` for the run instead.
+
+**On the bench** (relay board connected, no valves): `pio run -e esp32-hang-test -t upload`,
+then `pio device monitor`. Check that CH8 clicks on at 15 s and drops after the watchdog reset,
+that CH1 to CH7 never click across several reboots, and that the log says
+`reset reason WATCHDOG`. **Flash the normal build again afterwards:** `pio run -e esp32 -t upload`.
+
 ## Notes for later tasks
 
-- **Broker hostname:** the Pi is `home-pi.local`, not `irrigation.local` as `DESIGN.md` says.
-  Broker discovery (mDNS) comes in a later task. The docs are fixed in a separate PR.
+- **Broker hostname:** the Pi is `home-pi.local` (`DESIGN.md` §3). Broker discovery (mDNS)
+  comes in a later task.
 - **CI and `secrets.h`:** once code reads `secrets.h`, the CI job must copy it from
   `secrets.h.example` before building, since the real file is never committed.
