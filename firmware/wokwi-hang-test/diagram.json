@@ -199,5 +199,6 @@
     ["led8:C", "r8:1", "green", []],
     ["r8:2", "esp:D27", "green", []]
   ],
+  "serialMonitor": { "display": "terminal", "convertEol": true },
   "dependencies": {}
 }

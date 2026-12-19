@@ -117,6 +117,10 @@ Run it from `firmware/` in the full repo: `test/test_golden` reads
 The 8 LEDs stand for the relays. Each one is wired from 3V3 to its pin, like an active-low
 relay input, so **an LED that lights means "relay on"**. All 8 must stay dark from boot. The
 board's blue LED (D2) blinks once a second, and the Serial log appears in the terminal.
+The firmware ends lines with `\n` only, so every `diagram.json` copy sets
+`"serialMonitor": { "display": "terminal", "convertEol": true }`: Wokwi turns each `\n` into
+`\r\n`, and lines no longer start where the previous one ended (`convertEol` works only in the
+`terminal` display).
 
 ## Flash over USB
 
