@@ -51,10 +51,14 @@ micro-USB. PlatformIO board: `esp32dev`.
 - No relay is on a strapping pin (0, 2, 5, 12, 15), a flash pin (6 to 11), Serial (1, 3), JTAG
   (13, 14) or an input-only pin (34 to 39). A `static_assert` in `include/pins.h` refuses to
   build if one is.
-- **Unverified, check on the bench before connecting valves:** the relay board is assumed
-  active-low (input LOW = relay on), so off is HIGH (`RELAY_OFF_LEVEL`). The pins are driven
-  push-pull at 3.3V (`RELAY_DRIVE_MODE`). An active-low board whose inputs are pulled up to 5V
-  may not switch fully off at 3.3V. Both settings are in `include/pins.h`.
+- **Relay board, verified on the bench:** a generic 8-channel optocoupler module
+  (SRD-05VDC-SL-C relays, PC817 optocouplers, JD-VCC jumper fitted), powered from the ESP32's
+  VIN. It's active-low: IN at GND turns the relay on, so off is HIGH (`RELAY_OFF_LEVEL`). 3.3V
+  on IN keeps the relay fully off, so the pins are driven push-pull (`RELAY_DRIVE_MODE`). A
+  floating IN is off, so an unpowered or resetting ESP32 leaves every relay off. Both settings
+  are in `include/pins.h`.
+- **Power for the final install:** a 5V supply of at least 2 A for the relay coils. Powering
+  the board from the ESP32's VIN was enough for the bench test, not for the install.
 
 ## Setup on Windows (once)
 
