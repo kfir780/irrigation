@@ -6,9 +6,10 @@ contract in `DESIGN.md` §4. It cannot import `packages/contract`.
 
 - It's built and flashed from a PC and never runs on the Pi.
 - **For now:** at boot it sets all 8 relay pins to off (fail closed), puts the loop on the task
-  watchdog, logs the reset reason to Serial and blinks the built-in LED. The tap logic drives
-  the relays, but it starts inactive and nothing can activate it until MQTT exists (a later
-  task, with Wi-Fi), so the normal build never opens a relay.
+  watchdog, logs the reset reason to Serial, joins Wi-Fi (or opens the setup portal) and shows
+  the network state on the built-in LED. The tap logic drives the relays, but it starts inactive
+  and nothing can activate it until MQTT exists (the next task), so the normal build never opens
+  a relay.
 - **Can't be verified without hardware.** Compiling and the native tests prove neither that no
   relay clicks during boot nor that the relay board really switches off. Those are bench tests
   (`DESIGN.md` §10).
@@ -24,7 +25,7 @@ contract in `DESIGN.md` §4. It cannot import `packages/contract`.
 | `lib/logic/`                 | Logic with no Arduino code, so it's tested on the PC: tap logic, tap-to-channel mapping, contract constants                                |
 | `lib/protocol/`              | The MQTT protocol layer (parsing commands, building payloads), also tested on the PC; uses ArduinoJson                                     |
 | `test/`                      | Unity tests, run on the PC (`env:native`); `test/stubs/` stands in for ESP-IDF headers                                                     |
-| `secrets.h.example`          | Copy to `secrets.h` (gitignored). Nothing reads it yet                                                                                     |
+| `secrets.h.example`          | Copy to `secrets.h` (gitignored) and fill it in: the build stops without it                                                                |
 | `wokwi.toml`, `diagram.json` | Wokwi simulation: LEDs in place of the relays                                                                                              |
 | `wokwi-hang-test/`           | Wokwi config for the hang test, with a copy of `diagram.json`                                                                              |
 | `wokwi-serial-commands/`     | Wokwi config for the serial command build, with a copy of `diagram.json`                                                                   |
@@ -116,7 +117,8 @@ Run it from `firmware/` in the full repo: `test/test_golden` reads
 
 The 8 LEDs stand for the relays. Each one is wired from 3V3 to its pin, like an active-low
 relay input, so **an LED that lights means "relay on"**. All 8 must stay dark from boot. The
-board's blue LED (D2) blinks once a second, and the Serial log appears in the terminal.
+board's blue LED (D2) shows the network state (see Status LED below), and the Serial log
+appears in the terminal.
 The firmware ends lines with `\n` only, so every `diagram.json` copy sets
 `"serialMonitor": { "display": "terminal", "convertEol": true }`: Wokwi turns each `\n` into
 `\r\n`, and lines no longer start where the previous one ended (`convertEol` works only in the
@@ -150,10 +152,10 @@ The boot log then says `reset reason WATCHDOG`.
 - `loop()` feeds the watchdog once, at its start, and nowhere else.
 - It also watches CPU 0's idle task, but never CPU 1's: `loop()` runs on CPU 1 and never
   blocks, so CPU 1's idle task never runs.
-- **Rule: nothing in `loop()` may block for more than 2 s.** Known constraints for later tasks:
-  - WiFiManager (the setup access point) must run **non-blocking** (its blocking `autoConnect()`
-    portal would trip the watchdog).
-  - The broker's mDNS lookup takes about 2 s, so it must not block `loop()`.
+- **Rule: nothing in `loop()` may block for more than 2 s.** How the network keeps it:
+  - The setup portal is the firmware's own, not WiFiManager (which blocks for seconds when a
+    form is saved), and its web server runs in its own task.
+  - The broker's mDNS lookup (about 2 s) runs in the MQTT client's task, never in `loop()`.
 - **Expected, to confirm on the bench: GPIO levels are kept through a watchdog reset.** ESP-IDF's
   panic restart (`esp_restart_noos()`) resets the CPUs and some peripherals but not the GPIOs.
   So a relay that was on would stay on for about a second, until `setup()` sets every relay off
@@ -303,12 +305,61 @@ then the state.
 then `pio device monitor` and the same commands. **Flash the normal build again afterwards:**
 `pio run -e esp32 -t upload`.
 
+## Wi-Fi and setup portal
+
+Wi-Fi details and the broker host are kept in flash (NVS, namespace `irrigation`), entered through
+the setup portal (`DESIGN.md` §3, Network). The rules are in `lib/logic/network_supervisor.h` and
+`lib/logic/network_settings.h`, tested on the PC; `src/setup_portal.h` and `runNetwork()` in
+`src/main.cpp` carry them out.
+
+- **Setup portal:** join the Wi-Fi `irrigation-setup` (password `SETUP_AP_PASSWORD` in
+  `secrets.h`). The phone shows the page by itself, or open `http://192.168.4.1/`. Enter the Wi-Fi
+  network, its password and the broker host (default `home-pi.local`), then **Save and restart**.
+  An empty password keeps the saved one for the same network, so changing only the broker host
+  needs no password.
+- **When it opens:** at boot with no Wi-Fi saved; at boot when the saved network isn't joined
+  within 3 min; or by holding **BOOT** for 5 s at any time. Never after joining once in this
+  boot: a drop only reconnects, waiting 2, 4, 8 … 60 s between attempts.
+- **In setup mode** every tap is closed and stays closed. The saved network is retried every 30 s
+  unless a phone is on the access point. It ends only with a reboot: after saving, after joining
+  the saved network, or after 10 min without a phone.
+- **Never blocks `loop()`:** `WiFi.begin()` only starts joining, and the portal's web server runs
+  in its own task (the core's `WebServer` can wait up to 5 s for a slow phone). The serial log
+  prints the slowest `loop()` pass every minute (`loop: slowest pass N ms`): it must stay well
+  under 2 s.
+- **`bootId`** is made after the Wi-Fi radio starts, so `esp_random()` is truly random.
+- **`secrets.h`:** copy `secrets.h.example` and fill it in. The build stops if it's missing, and
+  `SETUP_AP_PASSWORD` must be 8 to 63 characters. The boot log warns if a value is still
+  `change-me`. CI builds with a copy of the example.
+
+**Status LED** (the blue LED, D2), readable without a PC:
+
+| LED                                | Meaning                                     |
+| ---------------------------------- | ------------------------------------------- |
+| Slow blink (once every 2 s)        | Wi-Fi connected                             |
+| Fast blink (2 times a second)      | Not connected to Wi-Fi, or reconnecting     |
+| Steady on                          | Setup portal open (join `irrigation-setup`) |
+| Very fast blink (5 times a second) | Hang test build only                        |
+
+The mapping is `networkLedPattern()` in `lib/logic/status_led.h`, tested on the PC. MQTT comes
+in the next PR, which can add a pattern for "Wi-Fi up, MQTT down".
+
+**On the bench** (no valves connected), with `pio device monitor`:
+
+1. First boot: `setup mode: join Wi-Fi "irrigation-setup"`. Join it with a phone, check the page
+   opens by itself, save your Wi-Fi and `home-pi.local`. It restarts and logs `wifi: joined`.
+2. Turn the router off and on: `wifi: disconnected`, then attempts with growing waits, then
+   `wifi: joined` again, and no portal.
+3. Boot with the router off: after 3 min the portal opens. With a phone connected, no `joining`
+   lines; without one, an attempt every 30 s. Turn the router on: it restarts and joins.
+4. Hold BOOT for 5 s: the portal opens. Save only a new broker host (password empty).
+5. The `loop: slowest pass` lines stay well under 2000 ms through all of the above, including
+   while saving in the portal.
+6. `bootId` (in the state line) differs on every boot.
+
 ## Notes for later tasks
 
-- **Broker hostname:** the Pi is `home-pi.local` (`DESIGN.md` §3). Broker discovery (mDNS)
-  comes in a later task.
-- **MQTT client:** swap `SerialPublisher` in `main.cpp` for the client, subscribe to
-  `COMMAND_TOPICS`, call `announce()` once subscribed (not at boot), set the Last Will to
-  `buildStatus(false, …)` on `TOPIC_STATUS`, and make the `DeviceIdentity` after Wi-Fi starts.
-- **CI and `secrets.h`:** once code reads `secrets.h`, the CI job must copy it from
-  `secrets.h.example` before building, since the real file is never committed.
+- **MQTT client (next PR):** swap `SerialPublisher` in `main.cpp` for the client, connect to
+  `networkSettings.brokerHost` (esp-mqtt resolves `.local` names with mDNS through lwIP, in its
+  own task), subscribe to `COMMAND_TOPICS`, call `announce()` on every connect (not at boot), set
+  the Last Will to `buildStatus(false, …)` on `TOPIC_STATUS`, and stop MQTT in setup mode.

@@ -104,8 +104,11 @@ Wiring from the house to the valves already exists.
   - **immediately when asked** with `cmd/report`.
 - Says in every state which boot it is in, why it booted and how long ago (see §4).
 - **Network:**
-  - Finds the broker by hostname over mDNS (e.g. `home-pi.local`), never by a fixed IP.
-  - Wi-Fi credentials are stored in flash (NVS), not compiled in. If it cannot connect, it starts a **password-protected setup access point** with a captive portal (e.g. WiFiManager) to enter new Wi-Fi details. **All relays stay closed in setup mode.**
+  - Finds the broker by hostname over mDNS, never by a fixed IP: `home-pi.local` by default, editable in the setup portal and stored in flash (NVS). It is resolved again on every connect.
+  - Wi-Fi credentials are stored in flash (NVS), not compiled in. They are entered through a **password-protected setup access point** (`irrigation-setup`, password in `secrets.h`) with a captive portal: a small page of the firmware's own (Wi-Fi network, password, broker host).
+  - **When the portal opens:** at boot when no Wi-Fi is saved; at boot when the saved network is not joined within 3 minutes (a router still booting after a power cut gets that long); and when the BOOT button is held for 5 seconds. Never after the saved network has been joined once in this boot: a drop only means reconnecting, with a growing wait between attempts (2 s up to 60 s).
+  - **Setup mode:** every tap is closed, no MQTT, **all relays stay closed**. The saved network is retried every 30 seconds, but not while a phone is connected to the setup access point (joining can move the radio to another channel and drop the phone mid-form). Setup mode ends only with a reboot: after saving, after joining the saved network, or after 10 minutes without a phone (when a network is saved).
+  - **Wi-Fi drops while a tap is open:** the tap keeps its timer and closes on time; nothing in the firmware waits for the network.
   - While it cannot reach the network, nothing waters (no schedules run without the Pi). This is safe, but must be visible: the app shows the device as offline (`online: false`) and commands return `DEVICE_OFFLINE` (§5).
 
 **Backend (Pi)**:

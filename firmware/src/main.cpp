@@ -1,17 +1,21 @@
 // Firmware: fail closed at boot, task watchdog on the loop, tap logic driving
-// the relays, the MQTT protocol layer, boot log, status LED. No Wi-Fi or MQTT
-// client yet (the next task, DESIGN.md §3): what would be published is printed
-// to Serial, and nothing can make the system active yet, so no relay opens.
+// the relays, the MQTT protocol layer, Wi-Fi with a setup portal, boot log,
+// status LED. No MQTT client yet (the next task, DESIGN.md §3): what would be
+// published is printed to Serial, and nothing can make the system active yet,
+// so no relay opens.
 
 #include <Arduino.h>
-#include <blinker.h>
+#include <WiFi.h>
 #include <device_identity.h>
 #include <device_protocol.h>
 #include <driver/gpio.h>
 #include <esp_err.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
+#include <network_supervisor.h>
 #include <reset_reason.h>
+#include <slowest_pass.h>
+#include <status_led.h>
 #include <tap_channels.h>
 #include <tap_controller.h>
 
@@ -21,7 +25,18 @@
 #include "esp_random_source.h"
 #include "esp_time_source.h"
 #include "pins.h"
+#include "settings_store.h"
+#include "setup_portal.h"
 #include "watchdog_config.h"
+
+// Credentials are never committed (DESIGN.md §9): copy secrets.h.example.
+#if !__has_include("../secrets.h")
+#error "firmware/secrets.h is missing: copy firmware/secrets.h.example to firmware/secrets.h and fill it in (README)."
+#endif
+#include "../secrets.h"
+
+static_assert(sizeof(SETUP_AP_PASSWORD) - 1 >= 8, "SETUP_AP_PASSWORD needs at least 8 characters (WPA2)");
+static_assert(sizeof(SETUP_AP_PASSWORD) - 1 <= 63, "SETUP_AP_PASSWORD has at most 63 characters (WPA2)");
 
 #ifndef IRRIGATION_HANG_TEST
 #define IRRIGATION_HANG_TEST 0
@@ -43,17 +58,11 @@ static_assert(RELAY_CHANNEL_COUNT == RELAY_COUNT, "the tap mapping and pins.h mu
 
 namespace {
 
-#if IRRIGATION_HANG_TEST
-// Fast blink, so a board running the hang test build is easy to spot.
-constexpr int64_t BLINK_HALF_PERIOD_US = 100 * 1000;
-#else
-constexpr int64_t BLINK_HALF_PERIOD_US = 500 * 1000;
-#endif
-
 constexpr uint32_t RELAY_ON_LEVEL = RELAY_OFF_LEVEL ? 0 : 1;
 
 const EspTimeSource timeSource;
-Blinker blinker(timeSource, BLINK_HALF_PERIOD_US);
+// The blue LED shows the network state (README, Status LED).
+StatusLed statusLed(timeSource);
 // Starts inactive with every tap closed (DESIGN.md §3).
 TapController tapController(timeSource);
 
@@ -75,10 +84,25 @@ class SerialLogger : public Logger {
 EspRandomSource randomSource;
 SerialPublisher publisher;
 SerialLogger logger;
-// Made in setup(), once the reset reason is known. The next task makes the
-// identity after Wi-Fi starts, so bootId is truly random (DESIGN.md §4).
+// Made in setup() after Wi-Fi has started, so bootId is truly random
+// (DESIGN.md §4).
 std::optional<DeviceIdentity> identity;
 std::optional<DeviceProtocol> protocol;
+
+const SettingsStore settingsStore;
+NetworkSettings networkSettings;
+std::optional<NetworkSupervisor> network;
+SetupPortal setupPortal(settingsStore);
+bool stationWasConnected = false;
+// Set once the portal saved new settings; the reboot follows a second later, so
+// the phone gets the "Saved" page first.
+int64_t rebootAtUs = -1;
+SlowestPass slowestPass(0);
+
+// The BOOT button: held 5 s, it opens the setup portal. GPIO 0 is a strapping
+// pin, read only after boot; the board has a pull-up on it.
+constexpr uint8_t BOOT_BUTTON_PIN = 0;
+constexpr const char* DEVICE_HOSTNAME = "irrigation-esp32";
 
 // Fail closed (DESIGN.md §3): every relay off, before anything else runs.
 // Not digitalWrite(): in Arduino core 3.x it writes nothing on a pin that
@@ -240,6 +264,105 @@ void readSerialCommands() {
 }
 #endif
 
+// Starts the Wi-Fi radio in station mode. Nothing is joined yet: the network
+// supervisor decides when. The core does not store or retry anything itself.
+void startWifi() {
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(false);
+  WiFi.setHostname(DEVICE_HOSTNAME);
+  WiFi.mode(WIFI_STA);
+}
+
+void warnAboutExampleSecrets() {
+  if (std::strcmp(MQTT_PASSWORD, "change-me") == 0 || std::strcmp(SETUP_AP_PASSWORD, "change-me") == 0) {
+    Serial.println("WARNING: secrets.h still has the example values (change-me)");
+  }
+}
+
+void logStationChange() {
+  const bool connected = WiFi.isConnected();
+  if (connected == stationWasConnected) {
+    return;
+  }
+  stationWasConnected = connected;
+  if (connected) {
+    Serial.printf("wifi: joined %s, address %s\n", networkSettings.wifiSsid.c_str(), WiFi.localIP().toString().c_str());
+  } else {
+    Serial.println("wifi: disconnected");
+  }
+}
+
+// Setup mode (DESIGN.md §3): every tap closed, no MQTT; only a reboot ends it.
+void startSetupMode() {
+  if (tapController.closeAllTaps()) {
+    logState();
+  }
+  WiFi.disconnect();
+  if (setupPortal.start(networkSettings, SETUP_AP_PASSWORD)) {
+    Serial.printf("setup mode: join Wi-Fi \"%s\" and open http://%s/\n", SetupPortal::AP_NAME,
+                  WiFi.softAPIP().toString().c_str());
+  } else {
+    Serial.println("setup mode: the access point did not start; restarting");
+    rebootAtUs = timeSource.nowUs();
+  }
+}
+
+// Carries out what the network supervisor decides. Every call here returns at
+// once: WiFi.begin() only starts joining, and the portal runs in its own task.
+void runNetwork() {
+  const int64_t nowUs = timeSource.nowUs();
+  if (rebootAtUs >= 0) {
+    if (nowUs >= rebootAtUs) {
+      Serial.println("network: restarting");
+      Serial.flush();
+      ESP.restart();
+    }
+    return;
+  }
+  if (setupPortal.saved()) {
+    Serial.println("setup mode: settings saved");
+    rebootAtUs = nowUs + 1000 * 1000;
+    return;
+  }
+
+  logStationChange();
+  const bool inPortal = network->inPortal();
+  const NetworkSupervisor::Inputs inputs{nowUs, WiFi.isConnected(), inPortal ? setupPortal.clients() : 0U,
+                                         digitalRead(BOOT_BUTTON_PIN) == LOW};
+  switch (network->update(inputs)) {
+    case NetworkSupervisor::Action::None:
+      break;
+    case NetworkSupervisor::Action::ConnectStation:
+      Serial.printf("wifi: joining %s\n", networkSettings.wifiSsid.c_str());
+      WiFi.begin(networkSettings.wifiSsid.c_str(), networkSettings.wifiPassword.c_str());
+      break;
+    case NetworkSupervisor::Action::AbandonStation:
+      Serial.println("wifi: not joined, trying again later");
+      WiFi.disconnect();
+      break;
+    case NetworkSupervisor::Action::StartPortal:
+      startSetupMode();
+      break;
+    case NetworkSupervisor::Action::Reboot:
+      Serial.println(inputs.stationConnected ? "setup mode: joined the saved network"
+                                             : "setup mode: no phone for 10 minutes");
+      rebootAtUs = nowUs;
+      break;
+  }
+  if (network->inPortal() && tapController.closeAllTaps()) {
+    logState();
+  }
+}
+
+void logSlowestPass(int64_t passStartUs) {
+  const int64_t nowUs = timeSource.nowUs();
+  slowestPass.record(passStartUs, nowUs);
+  int64_t slowestUs = 0;
+  if (slowestPass.report(nowUs, slowestUs)) {
+    Serial.printf("loop: slowest pass %lu ms in the last minute\n", static_cast<unsigned long>(slowestUs / 1000));
+  }
+}
+
 }  // namespace
 
 void setup() {
@@ -258,8 +381,18 @@ void setup() {
                 static_cast<int>(reason));
   Serial.printf("all %u relays off (off level %lu), watchdog %lu ms\n", static_cast<unsigned>(RELAY_COUNT),
                 static_cast<unsigned long>(RELAY_OFF_LEVEL), static_cast<unsigned long>(WATCHDOG_TIMEOUT_MS));
+  warnAboutExampleSecrets();
   logState();
 
+  networkSettings = settingsStore.load();
+  Serial.printf("network: wifi %s, broker %s\n",
+                networkSettings.hasWifi() ? networkSettings.wifiSsid.c_str() : "(none saved)",
+                networkSettings.brokerHost.c_str());
+  startWifi();
+  network.emplace(networkSettings.hasWifi());
+  pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
+
+  // After startWifi(): esp_random() is truly random only with the radio on.
   identity.emplace(randomSource, timeSource, resetReasonName(reason));
   protocol.emplace(tapController, timeSource, *identity, publisher, logger);
   // As if just connected: the next task calls this once subscribed.
@@ -270,19 +403,21 @@ void setup() {
 
   pinMode(STATUS_LED_PIN, OUTPUT);
   digitalWrite(STATUS_LED_PIN, LOW);
-  blinker.start();
 }
 
 void loop() {
+  const int64_t passStartUs = timeSource.nowUs();
   // The only place that feeds the watchdog. Nothing in loop() may block for
   // more than 2 s (README, Watchdog).
   ESP_ERROR_CHECK(esp_task_wdt_reset());
 
-  // Commands first, then the timers, then the relays: an open that has already
-  // ended (0 s) is closed by tick() before it can reach a relay.
+  // Commands first, then the network (setup mode closes every tap), then the
+  // timers, then the relays: an open that has already ended (0 s) is closed by
+  // tick() before it can reach a relay.
 #if IRRIGATION_SERIAL_COMMANDS
   readSerialCommands();
 #endif
+  runNetwork();
 
   // Closes the taps whose time is up, and publishes the state on a change or
   // when it is due.
@@ -294,11 +429,17 @@ void loop() {
 #endif
   applyRelays(channels);
 
-  if (blinker.update()) {
-    digitalWrite(STATUS_LED_PIN, blinker.isOn() ? HIGH : LOW);
+#if IRRIGATION_HANG_TEST
+  const LedPattern ledPattern = LedPattern::HangTest;
+#else
+  const LedPattern ledPattern = networkLedPattern(network->inPortal(), WiFi.isConnected());
+#endif
+  if (statusLed.update(ledPattern)) {
+    digitalWrite(STATUS_LED_PIN, statusLed.isOn() ? HIGH : LOW);
   }
 
 #if IRRIGATION_HANG_TEST
   hangTestFreezeWhenDue();
 #endif
+  logSlowestPass(passStartUs);
 }

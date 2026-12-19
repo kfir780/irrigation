@@ -135,6 +135,14 @@ class TapController {
     return false;
   }
 
+  // Setup mode (DESIGN.md §3): closes every tap, whatever the mode. Returns
+  // whether one was open, so the change can be logged.
+  bool closeAllTaps() {
+    const bool wasOpen = anyOpen();
+    closeAll();
+    return wasOpen;
+  }
+
   // Derived, never commanded: open while the system is active and any zone
   // tap is open (DESIGN.md §2).
   bool mainOpen() const { return active_ && anyOpen(); }

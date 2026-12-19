@@ -100,6 +100,8 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio==6.2.0
 
+      - name: Use the example secrets (the real secrets.h is never committed)
+        run: cp secrets.h.example secrets.h
       - name: Build (esp32)
         run: pio run -e esp32
       # The hang test build (bench and Wokwi only) is built too, so it doesn't break unnoticed.
