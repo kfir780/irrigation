@@ -21,6 +21,8 @@ struct CommandResult {
 
 // Zone taps 1 to 6 (DESIGN.md §2). The main tap is not one of them: it is
 // derived (mainOpen()), never commanded, so tap id 7 is UNKNOWN_TAP.
+// packages/contract/src/firmware-sync.test.ts checks that the backend seeds
+// exactly taps 1 to ZONE_TAP_COUNT; keep this a plain literal.
 constexpr int32_t ZONE_TAP_COUNT = 6;
 
 // The ESP32's tap behaviour (DESIGN.md §3, §4), mirroring SimulatedDevice in
