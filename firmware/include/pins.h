@@ -4,7 +4,9 @@
 #include <relay_pin_rules.h>
 
 // Board: 30-pin ESP32 DevKit (DOIT DevKit V1 style), ESP-WROOM-32.
-// Relay board: 8 channels. All 8 are set to off at boot, the unused one too.
+// Relay board: generic 8-channel optocoupler module (SRD-05VDC-SL-C relays,
+// PC817 optocouplers, JD-VCC jumper fitted). All 8 are set to off at boot, the
+// unused one too.
 // This is the channel-to-GPIO table. Which tap is on which channel is set only
 // in lib/logic/tap_channels.h (DESIGN.md §6): taps 1 to 6 on CH1 to CH6, the
 // main tap on CH7, CH8 unused.
@@ -19,17 +21,17 @@ static_assert(RELAY_COUNT == 8, "the relay board has 8 channels; every one is se
 static_assert(allAllowedRelayPins(RELAY_PINS), "a relay pin is a strapping, flash, Serial, JTAG or input-only pin");
 static_assert(allDistinct(RELAY_PINS), "two relays share a pin");
 
-// Level that turns a relay OFF. UNVERIFIED: the board is assumed active-low
-// (input LOW = relay on), so HIGH is off. Check on the bench (DESIGN.md §13)
-// before connecting valves.
+// Level that turns a relay OFF. VERIFIED on the bench (board powered from the
+// ESP32's VIN): the board is active-low, IN at GND turns the relay on, so HIGH
+// is off. A floating IN is off too, so an unpowered or resetting ESP32 leaves
+// every relay off.
 constexpr uint32_t RELAY_OFF_LEVEL = 1;
 
-// How the relay pins are driven. UNVERIFIED, check on the bench: an active-low
-// board whose inputs are pulled up to 5V may not switch fully off at 3.3V.
+// How the relay pins are driven. VERIFIED on the bench: 3.3V on IN keeps the
+// relay fully off, so push-pull is right.
 //   GPIO_MODE_OUTPUT     push-pull: drives 3.3V for HIGH.
 //   GPIO_MODE_OUTPUT_OD  open drain: HIGH lets the board's pull-up raise the line.
-//                        Only if that line stays at or below 3.3V: ESP32 pins
-//                        are not 5V tolerant.
+//                        Not used: ESP32 pins are not 5V tolerant.
 constexpr gpio_mode_t RELAY_DRIVE_MODE = GPIO_MODE_OUTPUT;
 
 // The board's built-in blue LED (labeled D2). A strapping pin: fine for an LED,
