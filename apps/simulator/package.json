@@ -21,10 +21,10 @@
   },
   "dependencies": {
     "@irrigation/contract": "workspace:*",
-    "mqtt": "^5.17.0",
+    "mqtt": "^5.18.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   }
 }
