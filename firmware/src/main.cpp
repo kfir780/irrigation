@@ -12,6 +12,7 @@
 #include <esp_err.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
+#include <esp_wifi.h>
 #include <network_supervisor.h>
 #include <reset_reason.h>
 #include <slowest_pass.h>
@@ -114,6 +115,7 @@ NetworkSettings networkSettings;
 std::optional<NetworkSupervisor> network;
 SetupPortal setupPortal(settingsStore);
 bool stationWasConnected = false;
+bool powerSaveLogged = false;
 // Set once the portal saved new settings; the reboot follows a second later, so
 // the phone gets the "Saved" page first.
 int64_t rebootAtUs = -1;
@@ -284,12 +286,33 @@ void readSerialCommands() {
 }
 #endif
 
+// Turns Wi-Fi power save (modem sleep) off (DESIGN.md §3): with some routers'
+// APSD it makes the board miss ARP broadcasts, so nothing on the LAN can reach
+// it. The core turns it on by default. Called again after every mode change and
+// before every join, as the driver does not document that it keeps the setting.
+// Logs what the driver really uses: once when off, every time when not.
+void keepWifiAwake() {
+  const bool set = WiFi.setSleep(false);
+  if (!WiFi.STA.started()) {
+    return;  // Stored; the core applies it when the station starts.
+  }
+  wifi_ps_type_t powerSave = WIFI_PS_MIN_MODEM;
+  if (!set || esp_wifi_get_ps(&powerSave) != ESP_OK || powerSave != WIFI_PS_NONE) {
+    Serial.println("WARNING: wifi power save is not off; the board may be unreachable");
+    powerSaveLogged = true;
+  } else if (!powerSaveLogged) {
+    Serial.println("wifi: power save off");
+    powerSaveLogged = true;
+  }
+}
+
 // Starts the Wi-Fi radio in station mode. Nothing is joined yet: the network
 // supervisor decides when. The core does not store or retry anything itself.
 void startWifi() {
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
   WiFi.setHostname(DEVICE_HOSTNAME);
+  keepWifiAwake();
   WiFi.mode(WIFI_STA);
 }
 
@@ -306,6 +329,7 @@ void logStationChange() {
   }
   stationWasConnected = connected;
   if (connected) {
+    keepWifiAwake();
     Serial.printf("wifi: joined %s, address %s\n", networkSettings.wifiSsid.c_str(), WiFi.localIP().toString().c_str());
   } else {
     Serial.println("wifi: disconnected");
@@ -319,6 +343,7 @@ void startSetupMode() {
   }
   WiFi.disconnect();
   if (setupPortal.start(networkSettings, SETUP_AP_PASSWORD)) {
+    keepWifiAwake();  // The mode changed to access point + station.
     Serial.printf("setup mode: join Wi-Fi \"%s\" and open http://%s/\n", SetupPortal::AP_NAME,
                   WiFi.softAPIP().toString().c_str());
   } else {
@@ -345,6 +370,9 @@ void runNetwork() {
     return;
   }
 
+  if (!powerSaveLogged) {
+    keepWifiAwake();  // Until the radio has started, so the boot log has it.
+  }
   logStationChange();
   const bool inPortal = network->inPortal();
   const NetworkSupervisor::Inputs inputs{nowUs, WiFi.isConnected(), inPortal ? setupPortal.clients() : 0U,
@@ -354,6 +382,7 @@ void runNetwork() {
       break;
     case NetworkSupervisor::Action::ConnectStation:
       Serial.printf("wifi: joining %s\n", networkSettings.wifiSsid.c_str());
+      keepWifiAwake();
       WiFi.begin(networkSettings.wifiSsid.c_str(), networkSettings.wifiPassword.c_str());
       break;
     case NetworkSupervisor::Action::AbandonStation:

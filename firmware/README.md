@@ -327,6 +327,11 @@ the setup portal (`DESIGN.md` §3, Network). The rules are in `lib/logic/network
   in its own task (the core's `WebServer` can wait up to 5 s for a slow phone). The serial log
   prints the slowest `loop()` pass every minute (`loop: slowest pass N ms`): it must stay well
   under 2 s.
+- **Power save is off** (`keepWifiAwake()` in `src/main.cpp`): the core turns modem sleep on by
+  default, and with some routers' APSD (a 2.4 GHz setting) the board then misses ARP broadcasts.
+  The symptom: it joins and gets an address, but ping from the LAN fails and MQTT times out, by
+  IP too. It is set again before every join and after the portal changes the Wi-Fi mode. The boot
+  log says `wifi: power save off`, and a `WARNING` if the driver reports anything else.
 - **`bootId`** is made after the Wi-Fi radio starts, so `esp_random()` is truly random.
 - **`secrets.h`:** copy `secrets.h.example` and fill it in. The build stops if it's missing, and
   `SETUP_AP_PASSWORD` must be 8 to 63 characters. The boot log warns if a value is still
@@ -355,7 +360,10 @@ The mapping is `networkLedPattern()` in `lib/logic/status_led.h`, tested on the 
 4. Hold BOOT for 5 s: the portal opens. Save only a new broker host (password empty).
 5. The `loop: slowest pass` lines stay well under 2000 ms through all of the above, including
    while saving in the portal.
-6. `bootId` (in the state line) differs on every boot.
+6. `bootId` (in the published state) differs on every boot.
+7. With the router's 2.4 GHz APSD **On**, reboot: the log shows `wifi: power save off`, ping from
+   the PC and the Pi works, and MQTT connects. Then open the portal, save, let it restart, and
+   check the same again.
 
 ## MQTT client
 
@@ -396,7 +404,9 @@ connect), port 1883, user and password from `secrets.h`, clean session, client I
    The web app shows the device online with its state.
 3. Activate the system in the web app. Reboot the ESP32: the log shows
    `active flag from flash: active`.
-4. Open a tap from the web app: the relay clicks and closes by itself when its time is up.
+4. Open a tap from the web app: the relay clicks and closes by itself when its time is up. The
+   log prints the state line after every MQTT message and when a tap's time is up:
+   `state: active, open 1 (60 s), main open`, then `state: active, no tap open`.
 5. With a tap open, stop the broker on the Pi (`docker compose stop mosquitto`): the LED
    double-flashes, the tap still closes on time, and the log shows reconnect attempts with growing
    waits. Start it again (`docker compose start mosquitto`): it reconnects and publishes a fresh
