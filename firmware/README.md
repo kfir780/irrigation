@@ -64,8 +64,15 @@ micro-USB. PlatformIO board: `esp32dev`.
   on IN keeps the relay fully off, so the pins are driven push-pull (`RELAY_DRIVE_MODE`). A
   floating IN is off, so an unpowered or resetting ESP32 leaves every relay off. Both settings
   are in `include/pins.h`.
-- **Power for the final install:** a 5V supply of at least 2 A for the relay coils. Powering
-  the board from the ESP32's VIN was enough for the bench test, not for the install.
+- **Power for the final install:** a good 5V 2A USB charger into the ESP32, with the relay board
+  on the ESP32's VIN, as on the bench. Use a short, thick USB cable: a long, thin one drops the
+  voltage.
+  - Enough when watering **one tap at a time**: 2 relays on (the tap plus main, about 150 mA)
+    plus the ESP32.
+  - The software doesn't limit how many taps are open (`DESIGN.md` §2). All 6 plus main is 7
+    relays, about 525 mA, and all of it goes through the ESP32 board's USB input and VIN. That
+    hasn't been tested: before opening many taps together, test it on the bench or give the relay
+    board its own 5V supply.
 
 ## Setup on Windows (once)
 
