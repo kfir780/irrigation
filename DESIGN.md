@@ -11,7 +11,7 @@ Replaces an old 5-tap irrigation computer with a system that controls all 7 taps
 | 8-channel relay board      | ESP32 pins drive relay coils; relay contacts switch 24VAC to each valve (7 channels used) |
 | Raspberry Pi 4 (2 or 4 GB) | Server: MQTT broker, backend, DB, web app                                                 |
 
-Valves are assumed to be standard (non-latching) 24VAC solenoids. **To confirm** from a valve label.
+Valves are standard (non-latching) 24VAC solenoids, normally closed. **Confirmed** (26 December 2026).
 Wiring from the house to the valves already exists.
 
 ### Hardware safety checks (before wiring)
@@ -383,11 +383,11 @@ irrigation/
 6. Bench test (relays, LEDs or multimeter instead of valves)
 7. Install on real valves, run alongside close monitoring
 
-**Status (December 2026):** steps 1 to 6 are done. The bench test (step 6, §10) passed on 26 December 2026 with the real ESP32 and relay board, controlled from the app through the Pi, without valves. Next is step 7, the install on real valves; §13 lists what to confirm first.
+**Status (December 2026):** steps 1 to 6 are done. The bench test (step 6, §10) passed on 26 December 2026 with the real ESP32 and relay board, controlled from the app through the Pi, without valves. The valves are confirmed as 24VAC, non-latching and normally closed (§13). Next is step 7, the install on real valves.
 
 ## 13. Open items / later
 
-- Confirm valves are non-latching and normally closed.
+- ~~Confirm valves are non-latching and normally closed.~~ **Confirmed (26 December 2026):** 24VAC, non-latching, normally closed. Wired through the relay's NO contact (§1), a relay that is off means a closed valve.
 - ~~Check whether the relay board is active-low, and how it is powered relative to the ESP32.~~ **Verified on the bench:** a generic 8-channel optocoupler module (SRD-05VDC-SL-C relays, PC817, JD-VCC jumper fitted), powered from the ESP32's VIN. It is active-low (IN at GND turns the relay on); 3.3V on IN keeps it fully off, and a floating IN is off, so a dead ESP32 means relays off. The firmware's off level and push-pull drive match (`firmware/include/pins.h`). The final install powers it from a 5V supply of at least 2 A (`firmware/README.md`).
 - Final max schedule duration.
 - **RTC module (not in version 1):** after a power cut without internet, schedules wait until the internet is back (§7). An RTC module (e.g. DS3231) would fix that, but the backend would also have to accept it as a sign: `/sys/class/rtc/rtc0/hctosys` is 1 if the RTC set the clock at boot.
