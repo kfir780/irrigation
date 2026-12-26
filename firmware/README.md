@@ -64,6 +64,9 @@ micro-USB. PlatformIO board: `esp32dev`.
   on IN keeps the relay fully off, so the pins are driven push-pull (`RELAY_DRIVE_MODE`). A
   floating IN is off, so an unpowered or resetting ESP32 leaves every relay off. Both settings
   are in `include/pins.h`.
+- **Router for the final install: turn 2.4 GHz APSD Off.** On the home router (Partner Sagemcom
+  F@st 5670) the ESP32 can't connect to the broker with it on. Check it again after a router
+  reset, firmware update or replacement. See Wi-Fi and setup portal below.
 - **Power for the final install:** a good 5V 2A USB charger into the ESP32, with the relay board
   on the ESP32's VIN, as on the bench. Use a short, thick USB cable: a long, thin one drops the
   voltage.
@@ -342,11 +345,15 @@ the setup portal (`DESIGN.md` §3, Network). The rules are in `lib/logic/network
   prints the slowest `loop()` pass every minute (`loop: slowest pass N ms`): it must stay well
   under 2 s.
 - **Power save is off** (`keepWifiAwake()` in `src/main.cpp`): the core turns modem sleep on by
-  default, and with some routers' APSD (a 2.4 GHz setting) the board then misses ARP broadcasts.
-  The symptom: it joins and gets an address, but ping from the LAN fails and MQTT times out, by
-  IP too. It is set again before every join and after the portal changes the Wi-Fi mode. The boot
+  default, which can delay or lose traffic to the board, and a mains-powered board has nothing to
+  save. It is set again before every join and after the portal changes the Wi-Fi mode. The boot
   log says `wifi: power save off`, and a `WARNING` if the driver reports anything else.
-  **Verified on the bench** (26 December 2026) with the router's APSD on.
+- **The router's 2.4 GHz APSD must be Off.** Turning power save off does not replace this. Tested
+  on a Partner Sagemcom F@st 5670 with APSD on and `wifi: power save off` in the log: the board
+  joins and resolves `home-pi.local`, but MQTT fails, first with a TCP connect timeout, then with
+  TCP connected but no CONNACK. With APSD off it connects. The exact cause isn't known.
+  **If the board joins Wi-Fi but MQTT never connects** (the LED keeps double-flashing), check this
+  setting first.
 - **`bootId`** is made after the Wi-Fi radio starts, so `esp_random()` is truly random.
 - **`secrets.h`:** copy `secrets.h.example` and fill it in. The build stops if it's missing, and
   `SETUP_AP_PASSWORD` must be 8 to 63 characters. The boot log warns if a value is still
@@ -376,7 +383,7 @@ The mapping is `networkLedPattern()` in `lib/logic/status_led.h`, tested on the 
 5. The `loop: slowest pass` lines stay well under 2000 ms through all of the above, including
    while saving in the portal.
 6. `bootId` (in the published state) differs on every boot.
-7. With the router's 2.4 GHz APSD **On**, reboot: the log shows `wifi: power save off`, ping from
+7. With the router's 2.4 GHz APSD **Off**, reboot: the log shows `wifi: power save off`, ping from
    the PC and the Pi works, and MQTT connects. Then open the portal, save, let it restart, and
    check the same again.
 
