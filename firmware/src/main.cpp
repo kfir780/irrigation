@@ -286,10 +286,11 @@ void readSerialCommands() {
 }
 #endif
 
-// Turns Wi-Fi power save (modem sleep) off (DESIGN.md §3): with some routers'
-// APSD it makes the board miss ARP broadcasts, so nothing on the LAN can reach
-// it. The core turns it on by default. Called again after every mode change and
-// before every join, as the driver does not document that it keeps the setting.
+// Turns Wi-Fi power save (modem sleep) off (DESIGN.md §3): it can delay or lose
+// traffic to the board, which is mains powered. The router's APSD must be off
+// too: this alone does not make MQTT connect with it on (README). The core turns
+// power save on by default. Called again after every mode change and before
+// every join, as the driver does not document that it keeps the setting.
 // Logs what the driver really uses: once when off, every time when not.
 void keepWifiAwake() {
   const bool set = WiFi.setSleep(false);
