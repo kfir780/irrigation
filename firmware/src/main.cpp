@@ -409,6 +409,7 @@ void readMqtt() {
         break;
       case InboundItem::Kind::Message:
         protocol->receive(item.topic, item.payload, item.length);
+        logState();
         break;
     }
   }
@@ -500,7 +501,9 @@ void loop() {
 
   // Closes the taps whose time is up, and publishes the state on a change or
   // when it is due.
-  protocol->tick();
+  if (protocol->tick()) {
+    logState();
+  }
 
   RelayChannels channels = relayChannels(tapController);
 #if IRRIGATION_HANG_TEST

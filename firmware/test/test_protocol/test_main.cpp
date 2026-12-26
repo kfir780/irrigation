@@ -401,6 +401,18 @@ void test_publishes_the_state_when_a_tap_closes_by_itself_and_only_then() {
   TEST_ASSERT_EQUAL_STRING("time is up, tap closed", logger->lines.back().c_str());
 }
 
+// main.cpp prints the state line when it does.
+void test_tick_says_whether_a_tap_closed() {
+  receive(TOPIC_CMD_TAP, openCommand(1, 60));
+  fakeTime->setMs(30000);
+  publisher->published.clear();
+  TEST_ASSERT_FALSE(protocol->tick());  // Publishes the regular report only.
+  assertPublishedCount(1);
+  fakeTime->setMs(60000);
+  TEST_ASSERT_TRUE(protocol->tick());
+  TEST_ASSERT_FALSE(protocol->tick());
+}
+
 // The serial build's shortcuts go through the protocol like MQTT commands.
 void test_accepts_the_serial_shortcut_messages() {
   const char* lines[] = {"open 1 10", "close 1", "active off", "report"};
@@ -487,6 +499,7 @@ int main() {
   RUN_TEST(test_goes_from_60_to_30_seconds_when_a_tap_opens);
   RUN_TEST(test_goes_back_to_60_seconds_once_every_tap_is_closed);
   RUN_TEST(test_publishes_the_state_when_a_tap_closes_by_itself_and_only_then);
+  RUN_TEST(test_tick_says_whether_a_tap_closed);
   RUN_TEST(test_accepts_the_serial_shortcut_messages);
   RUN_TEST(test_the_largest_state_fits_the_payload_buffer);
   RUN_TEST(test_does_not_cut_off_a_payload_that_does_not_fit);

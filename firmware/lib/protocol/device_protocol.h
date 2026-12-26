@@ -127,14 +127,17 @@ class DeviceProtocol {
 
   // Call from loop(): closes the taps whose time is up, and publishes the
   // state when one closed or when it is due (every 30 s while a tap is open,
-  // every 60 s otherwise, from the last state published).
-  void tick() {
+  // every 60 s otherwise, from the last state published). True if a tap closed.
+  bool tick() {
     if (taps_.tick()) {
       logger_.log("time is up, tap closed");
       publishState();
-    } else if (reportTimer_.isDue(time_.nowUs(), taps_.anyOpen())) {
+      return true;
+    }
+    if (reportTimer_.isDue(time_.nowUs(), taps_.anyOpen())) {
       publishState();
     }
+    return false;
   }
 
  private:
