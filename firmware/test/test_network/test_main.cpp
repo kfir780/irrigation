@@ -219,10 +219,30 @@ class ManualTime : public TimeSource {
 };
 
 void test_led_pattern_follows_the_network() {
-  TEST_ASSERT_TRUE(networkLedPattern(false, true) == LedPattern::SlowBlink);
-  TEST_ASSERT_TRUE(networkLedPattern(false, false) == LedPattern::FastBlink);
-  TEST_ASSERT_TRUE(networkLedPattern(true, false) == LedPattern::On);
-  TEST_ASSERT_TRUE(networkLedPattern(true, true) == LedPattern::On);  // Joined: about to reboot.
+  TEST_ASSERT_TRUE(networkLedPattern(false, true, true) == LedPattern::SlowBlink);
+  TEST_ASSERT_TRUE(networkLedPattern(false, true, false) == LedPattern::DoubleFlash);
+  TEST_ASSERT_TRUE(networkLedPattern(false, false, false) == LedPattern::FastBlink);
+  TEST_ASSERT_TRUE(networkLedPattern(true, false, false) == LedPattern::On);
+  TEST_ASSERT_TRUE(networkLedPattern(true, true, false) == LedPattern::On);  // Joined: about to reboot.
+}
+
+void test_led_double_flashes_every_2_seconds() {
+  ManualTime time;
+  StatusLed led(time);
+  TEST_ASSERT_TRUE(led.update(LedPattern::DoubleFlash));
+  TEST_ASSERT_TRUE(led.isOn());  // First flash at once.
+  const int64_t ms = 1000;
+  const struct {
+    int64_t atMs;
+    bool on;
+  } changes[] = {{150, false}, {300, true}, {450, false}, {2000, true}, {2150, false}, {2300, true}, {2450, false}};
+  for (const auto& change : changes) {
+    time.now = change.atMs * ms - 1;
+    TEST_ASSERT_FALSE(led.update(LedPattern::DoubleFlash));
+    time.now = change.atMs * ms;
+    TEST_ASSERT_TRUE(led.update(LedPattern::DoubleFlash));
+    TEST_ASSERT_EQUAL(change.on, led.isOn());
+  }
 }
 
 // Counts the level changes of a pattern over `durationUs`, in 10 ms steps.
@@ -304,6 +324,7 @@ int main() {
   RUN_TEST(test_in_the_portal_reboots_after_10_minutes_without_a_phone);
   RUN_TEST(test_close_all_taps_closes_every_tap_and_keeps_the_mode);
   RUN_TEST(test_led_pattern_follows_the_network);
+  RUN_TEST(test_led_double_flashes_every_2_seconds);
   RUN_TEST(test_led_blinks_slowly_fast_or_stays_on);
   RUN_TEST(test_led_switches_pattern_at_once);
   RUN_TEST(test_reports_the_slowest_pass_once_a_minute);
