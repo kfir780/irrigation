@@ -11,7 +11,7 @@ Replaces an old 5-tap irrigation computer with a system that controls all 7 taps
 | 8-channel relay board      | ESP32 pins drive relay coils; relay contacts switch 24VAC to each valve (7 channels used) |
 | Raspberry Pi 4 (2 or 4 GB) | Server: MQTT broker, backend, DB, web app                                                 |
 
-Valves are assumed to be standard (non-latching) 24VAC solenoids. **To confirm** from a valve label.
+Valves are standard (non-latching) 24VAC solenoids, normally closed. **Confirmed** (26 December 2026).
 Wiring from the house to the valves already exists.
 
 ### Hardware safety checks (before wiring)
@@ -346,7 +346,11 @@ irrigation/
 - **API:** Fastify `inject()` for validation and status codes.
 - **Integration:** backend + real Mosquitto (Docker) + simulator: open → state → SSE, rejections, ESP32 offline (Last Will → `DEVICE_OFFLINE`; a silent ESP32 with a retained `online` → `DEVICE_OFFLINE`), a live state counts as fresh and the retained one on subscribe does not.
   - Uses `testcontainers` (a dev dependency only) to start `eclipse-mosquitto:2.1.4-alpine`, the same image as the dev broker and the Pi. Runs only with `pnpm test:integration`, never with `pnpm test`; needs Docker.
-- **Bench (hardware):** pull the ESP32's power with a relay on → relay drops; force a firmware hang → watchdog resets → all relays closed; reboot repeatedly → no relay clicks during boot.
+- **Bench (hardware):** pull the ESP32's power with a relay on → relay drops; force a firmware hang → watchdog resets → all relays closed; reboot repeatedly → no relay clicks during boot. **Passed on 26 December 2026** on the real ESP32 and relay board, without valves:
+  - Each tap 1 to 6, opened from the app, switches its own relay plus CH7 (main).
+  - Pulling the power with a relay on drops it.
+  - 5 reboots with the EN button: no relay clicks.
+  - Forced hang (`esp32-hang-test` build): CH8 on, watchdog reset, all relays off.
 
 ## 11. Operations
 
@@ -379,12 +383,12 @@ irrigation/
 6. Bench test (relays, LEDs or multimeter instead of valves)
 7. Install on real valves, run alongside close monitoring
 
-**Status (December 2026):** steps 1 to 4 are done. They were tested with the simulator only, not yet on a Pi or with a real ESP32. Deployment on the Pi (§11, Deploy) is ready, done before step 5 so that the app can be used from a phone at home. It was tested in Docker on a PC, not yet on a real Pi.
+**Status (December 2026):** steps 1 to 6 are done. The bench test (step 6, §10) passed on 26 December 2026 with the real ESP32 and relay board, controlled from the app through the Pi, without valves. The valves are confirmed as 24VAC, non-latching and normally closed (§13). Next is step 7, the install on real valves.
 
 ## 13. Open items / later
 
-- Confirm valves are non-latching and normally closed.
-- ~~Check whether the relay board is active-low, and how it is powered relative to the ESP32.~~ **Verified on the bench:** a generic 8-channel optocoupler module (SRD-05VDC-SL-C relays, PC817, JD-VCC jumper fitted), powered from the ESP32's VIN. It is active-low (IN at GND turns the relay on); 3.3V on IN keeps it fully off, and a floating IN is off, so a dead ESP32 means relays off. The firmware's off level and push-pull drive match (`firmware/include/pins.h`). The final install powers it from a 5V supply of at least 2 A (`firmware/README.md`).
+- ~~Confirm valves are non-latching and normally closed.~~ **Confirmed (26 December 2026):** 24VAC, non-latching, normally closed. Wired through the relay's NO contact (§1), a relay that is off means a closed valve.
+- ~~Check whether the relay board is active-low, and how it is powered relative to the ESP32.~~ **Verified on the bench:** a generic 8-channel optocoupler module (SRD-05VDC-SL-C relays, PC817, JD-VCC jumper fitted), powered from the ESP32's VIN. It is active-low (IN at GND turns the relay on); 3.3V on IN keeps it fully off, and a floating IN is off, so a dead ESP32 means relays off. The firmware's off level and push-pull drive match (`firmware/include/pins.h`). **Power for the install:** a good 5V 2A USB charger into the ESP32, with the relay board on its VIN, through a short, thick cable. That is enough when watering one tap at a time: 2 relays on (the tap plus main, about 150 mA) plus the ESP32. The software does not limit how many taps are open (§2); see `firmware/README.md` before opening many together.
 - Final max schedule duration.
 - **RTC module (not in version 1):** after a power cut without internet, schedules wait until the internet is back (§7). An RTC module (e.g. DS3231) would fix that, but the backend would also have to accept it as a sign: `/sys/class/rtc/rtc0/hctosys` is 1 if the RTC set the clock at boot.
 - v2: log in the events history when the ESP32 goes silent (§4, Liveness) and when it is back online.

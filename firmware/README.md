@@ -12,6 +12,13 @@ contract in `DESIGN.md` §4. It cannot import `packages/contract`.
 - **Can't be verified without hardware.** Compiling and the native tests prove neither that no
   relay clicks during boot nor that the relay board really switches off. Those are bench tests
   (`DESIGN.md` §10).
+- **Bench test passed on 26 December 2026** (`DESIGN.md` §10, build step 6) on the real board with
+  the relay board, no valves. Repeat it after changing the pins, the boot order, the watchdog or
+  the relay board:
+  - each tap 1 to 6, opened from the app, switches its own relay plus CH7 (main);
+  - pulling the power with a relay on drops it;
+  - 5 reboots with the EN button: no relay clicks;
+  - hang test build: CH8 on, watchdog reset, all relays off.
 
 ## Layout
 
@@ -57,8 +64,15 @@ micro-USB. PlatformIO board: `esp32dev`.
   on IN keeps the relay fully off, so the pins are driven push-pull (`RELAY_DRIVE_MODE`). A
   floating IN is off, so an unpowered or resetting ESP32 leaves every relay off. Both settings
   are in `include/pins.h`.
-- **Power for the final install:** a 5V supply of at least 2 A for the relay coils. Powering
-  the board from the ESP32's VIN was enough for the bench test, not for the install.
+- **Power for the final install:** a good 5V 2A USB charger into the ESP32, with the relay board
+  on the ESP32's VIN, as on the bench. Use a short, thick USB cable: a long, thin one drops the
+  voltage.
+  - Enough when watering **one tap at a time**: 2 relays on (the tap plus main, about 150 mA)
+    plus the ESP32.
+  - The software doesn't limit how many taps are open (`DESIGN.md` §2). All 6 plus main is 7
+    relays, about 525 mA, and all of it goes through the ESP32 board's USB input and VIN. That
+    hasn't been tested: before opening many taps together, test it on the bench or give the relay
+    board its own 5V supply.
 
 ## Setup on Windows (once)
 
@@ -332,6 +346,7 @@ the setup portal (`DESIGN.md` §3, Network). The rules are in `lib/logic/network
   The symptom: it joins and gets an address, but ping from the LAN fails and MQTT times out, by
   IP too. It is set again before every join and after the portal changes the Wi-Fi mode. The boot
   log says `wifi: power save off`, and a `WARNING` if the driver reports anything else.
+  **Verified on the bench** (26 December 2026) with the router's APSD on.
 - **`bootId`** is made after the Wi-Fi radio starts, so `esp_random()` is truly random.
 - **`secrets.h`:** copy `secrets.h.example` and fill it in. The build stops if it's missing, and
   `SETUP_AP_PASSWORD` must be 8 to 63 characters. The boot log warns if a value is still
