@@ -346,7 +346,11 @@ irrigation/
 - **API:** Fastify `inject()` for validation and status codes.
 - **Integration:** backend + real Mosquitto (Docker) + simulator: open → state → SSE, rejections, ESP32 offline (Last Will → `DEVICE_OFFLINE`; a silent ESP32 with a retained `online` → `DEVICE_OFFLINE`), a live state counts as fresh and the retained one on subscribe does not.
   - Uses `testcontainers` (a dev dependency only) to start `eclipse-mosquitto:2.1.4-alpine`, the same image as the dev broker and the Pi. Runs only with `pnpm test:integration`, never with `pnpm test`; needs Docker.
-- **Bench (hardware):** pull the ESP32's power with a relay on → relay drops; force a firmware hang → watchdog resets → all relays closed; reboot repeatedly → no relay clicks during boot.
+- **Bench (hardware):** pull the ESP32's power with a relay on → relay drops; force a firmware hang → watchdog resets → all relays closed; reboot repeatedly → no relay clicks during boot. **Passed on 26 December 2026** on the real ESP32 and relay board, without valves:
+  - Each tap 1 to 6, opened from the app, switches its own relay plus CH7 (main).
+  - Pulling the power with a relay on drops it.
+  - 5 reboots with the EN button: no relay clicks.
+  - Forced hang (`esp32-hang-test` build): CH8 on, watchdog reset, all relays off.
 
 ## 11. Operations
 
@@ -379,7 +383,7 @@ irrigation/
 6. Bench test (relays, LEDs or multimeter instead of valves)
 7. Install on real valves, run alongside close monitoring
 
-**Status (December 2026):** steps 1 to 4 are done. They were tested with the simulator only, not yet on a Pi or with a real ESP32. Deployment on the Pi (§11, Deploy) is ready, done before step 5 so that the app can be used from a phone at home. It was tested in Docker on a PC, not yet on a real Pi.
+**Status (December 2026):** steps 1 to 6 are done. The bench test (step 6, §10) passed on 26 December 2026 with the real ESP32 and relay board, controlled from the app through the Pi, without valves. Next is step 7, the install on real valves; §13 lists what to confirm first.
 
 ## 13. Open items / later
 
