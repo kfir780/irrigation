@@ -110,6 +110,7 @@ Wiring from the house to the valves already exists.
   - **Setup mode:** every tap is closed, no MQTT, **all relays stay closed**. The saved network is retried every 30 seconds, but not while a phone is connected to the setup access point (joining can move the radio to another channel and drop the phone mid-form). Setup mode ends only with a reboot: after saving, after joining the saved network, or after 10 minutes without a phone (when a network is saved).
   - **Wi-Fi power save (modem sleep) is always off**, in setup mode too. The board is mains powered, so it has nothing to save, and modem sleep can delay or lose traffic to it. This does **not** make it work with the router's APSD on: see the next point.
   - **The router's 2.4 GHz APSD must be Off** (§11). With it on, the ESP32 joins Wi-Fi but MQTT does not connect, even with power save off. Seen on the home router, a Partner Sagemcom F@st 5670; the exact cause is not known.
+  - **The router's 2.4 GHz mode must be 802.11b+g+n, not 802.11ax** (§11). On the same router with ax, the link got worse over hours: 456 MQTT reconnects in 18 hours, and 77% loss and about 1 s round trips on a ping from the Pi. With b+g+n: no reconnects and no loss (about 11 ms) over 21 hours.
   - **Wi-Fi drops while a tap is open:** the tap keeps its timer and closes on time; nothing in the firmware waits for the network.
   - While it cannot reach the network, nothing waters (no schedules run without the Pi). This is safe, but must be visible: the app shows the device as offline (`online: false`) and commands return `DEVICE_OFFLINE` (§5).
 
@@ -358,7 +359,7 @@ irrigation/
 - **Daily backup** of the SQLite database, kept **on the Pi** in `backups/` next to `docker-compose.yml` (owner decision: no copy off the Pi in version 1). A systemd timer on the Pi (`deploy/systemd/irrigation-backup.timer`, `Persistent=true`, so a run missed while the Pi was off happens at the next boot) runs `node dist/backup.js` in the backend container. It uses SQLite's online backup, not a plain file copy: in WAL mode recent changes may still be in the `-wal` file. Each backup is one file (`irrigation-<UTC time>.db`, switched out of WAL mode), passes `integrity_check`, and is written under another name until it is complete. The newest 14 are kept.
 - Pi power supply: use a solid 5V/3A adapter; undervoltage causes random reboots.
 - Pi network: **Ethernet preferred**, Wi-Fi supported. With Wi-Fi, deployment disables Wi-Fi power saving on the Pi (a known cause of random disconnects).
-- **Router: 2.4 GHz APSD must be Off** (Partner Sagemcom F@st 5670), or the ESP32 cannot connect to the broker (§3). Check it again after a router reset, firmware update or replacement.
+- **Router (Partner Sagemcom F@st 5670): 2.4 GHz must be 802.11b+g+n (not ax), with APSD Off**, or the ESP32 loses its connection to the broker or never gets one (§3). Check both again after a router reset, firmware update or replacement. How to check the link: `firmware/README.md`, Troubleshooting.
 - The Pi is reached by hostname over mDNS (e.g. `home-pi.local`), never a fixed IP: the ESP32 finds the broker this way, and browsers open the web app this way.
 - Before cutover: label the old computer's wiring and keep it as a fallback; check each valve's manual override.
 
