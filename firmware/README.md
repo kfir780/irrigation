@@ -64,9 +64,10 @@ micro-USB. PlatformIO board: `esp32dev`.
   on IN keeps the relay fully off, so the pins are driven push-pull (`RELAY_DRIVE_MODE`). A
   floating IN is off, so an unpowered or resetting ESP32 leaves every relay off. Both settings
   are in `include/pins.h`.
-- **Router for the final install: turn 2.4 GHz APSD Off.** On the home router (Partner Sagemcom
-  F@st 5670) the ESP32 can't connect to the broker with it on. Check it again after a router
-  reset, firmware update or replacement. See Wi-Fi and setup portal below.
+- **Router for the final install: set 2.4 GHz to 802.11b+g+n (not ax), and APSD Off.** On the
+  home router (Partner Sagemcom F@st 5670), the ESP32's link degrades over hours with ax, and it
+  can't connect to the broker with APSD on. Check both again after a router reset, firmware
+  update or replacement. See Troubleshooting below.
 - **Power for the final install:** a good 5V 2A USB charger into the ESP32, with the relay board
   on the ESP32's VIN, as on the bench. Use a short, thick USB cable: a long, thin one drops the
   voltage.
@@ -352,8 +353,14 @@ the setup portal (`DESIGN.md` §3, Network). The rules are in `lib/logic/network
   on a Partner Sagemcom F@st 5670 with APSD on and `wifi: power save off` in the log: the board
   joins and resolves `home-pi.local`, but MQTT fails, first with a TCP connect timeout, then with
   TCP connected but no CONNACK. With APSD off it connects. The exact cause isn't known.
-  **If the board joins Wi-Fi but MQTT never connects** (the LED keeps double-flashing), check this
-  setting first.
+- **The router's 2.4 GHz mode must be 802.11b+g+n, not 802.11ax.** On the same router, the
+  link with ax got worse over hours. Long bench runs:
+
+  | 2.4 GHz mode | Run  | MQTT reconnects | Ping from the Pi to the ESP32 |
+  | ------------ | ---- | --------------- | ----------------------------- |
+  | 802.11ax     | 18 h | 456             | 77% loss, about 1 s           |
+  | 802.11b+g+n  | 21 h | 0               | 0% loss, about 11 ms          |
+
 - **`bootId`** is made after the Wi-Fi radio starts, so `esp_random()` is truly random.
 - **`secrets.h`:** copy `secrets.h.example` and fill it in. The build stops if it's missing, and
   `SETUP_AP_PASSWORD` must be 8 to 63 characters. The boot log warns if a value is still
@@ -383,9 +390,9 @@ The mapping is `networkLedPattern()` in `lib/logic/status_led.h`, tested on the 
 5. The `loop: slowest pass` lines stay well under 2000 ms through all of the above, including
    while saving in the portal.
 6. `bootId` (in the published state) differs on every boot.
-7. With the router's 2.4 GHz APSD **Off**, reboot: the log shows `wifi: power save off`, ping from
-   the PC and the Pi works, and MQTT connects. Then open the portal, save, let it restart, and
-   check the same again.
+7. With the router's 2.4 GHz on 802.11b+g+n and APSD **Off**, reboot: the log shows
+   `wifi: power save off`, ping from the PC and the Pi works, and MQTT connects. Then open the
+   portal, save, let it restart, and check the same again.
 
 ## MQTT client
 
@@ -439,3 +446,48 @@ connect), port 1883, user and password from `secrets.h`, clean session, client I
    `while true; do docker compose stop mosquitto; sleep 60; docker compose start mosquitto;
 sleep 120; done`). The `heap free`, `largest block` and `lowest` numbers must stay stable, not
    shrink hour after hour; the `slowest pass` stays well under 2000 ms.
+
+## Troubleshooting
+
+### The ESP32 is offline, or keeps going offline
+
+**Symptoms** of a router setting problem (Wi-Fi and setup portal, above):
+
+- **APSD on:** the board joins Wi-Fi but MQTT never connects. The LED keeps double-flashing.
+- **802.11ax:** it works at first, then gets worse over hours: many MQTT reconnects, and lost and
+  slow pings from the Pi to the ESP32, while the Pi reaches the router fine. Expect the app to
+  show the device going offline and back, and the LED to switch between slow blink and double
+  flash.
+
+**First check the router's 2.4 GHz settings: mode 802.11b+g+n (not ax), APSD Off.** A router reset,
+firmware update or replacement can change them back.
+
+Then measure the link, on the Pi:
+
+1. **Count the connections since a fixed time**, in the folder with `docker-compose.yml`. Use a
+   time (the Pi's local time) after the last change or reboot:
+
+   ```bash
+   docker compose logs --since 2026-12-28T08:00:00 mosquitto | grep -c "New client connected.* as irrigation-esp32 "
+   ```
+
+   Run it again hours later with the **same** time: the number must not grow. Every reboot of the
+   ESP32 or the broker adds one. The log is rotated and is lost when the container is recreated,
+   so very old connections may be missing.
+
+2. **Ping the ESP32, then the router**, to see which link is bad. The ESP32's address is in its
+   boot log (`wifi: joined …, address …`) and in the router's device list:
+
+   ```bash
+   ping -c 100 <ESP32 address>
+   ping -c 100 <router address>
+   ```
+
+   Good: 0% loss and about 11 ms to the ESP32. Loss or round trips near 1 s to the ESP32 while the
+   router answers well mean that the ESP32's Wi-Fi link is the problem, not the Pi or the broker.
+
+**If the count grows but the ping is good**, look for `session taken over` in the same log. It
+means a new connection used the client ID `irrigation-esp32` while the old one was still open. Many
+of them, from two different addresses, mean that two boards are running this firmware. A few from
+one address can be the board itself, reconnecting before the broker noticed the old connection was
+gone.
