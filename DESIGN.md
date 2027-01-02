@@ -241,7 +241,8 @@ schedules   id, tap_id, days (SUN..SAT), start_time (HH:mm), duration_sec, enabl
 system      active                       (single row; desired mode)
 events      id, tap_id?, type (opened|closed|skipped|rejected),
             source (schedule|manual|timeout|system|boot),
-            schedule_id?, occurrence_date?, reason?, boot_id?, command_id?, at
+            schedule_id?, occurrence_date?, reason?, boot_id?, command_id?,
+            scheduled_at?, at
 ```
 
 - Main tap is not in `taps`; only the firmware knows it.
@@ -265,6 +266,8 @@ events      id, tap_id?, type (opened|closed|skipped|rejected),
   - `closed`: the close command, when the source is `manual`. Null for `timeout`, `boot` and `system` (`cmd/active` is not tracked per tap).
   - `rejected`: the rejected command.
   - `skipped`: null; no command was sent.
+- `scheduled_at` is set on `skipped` events: when the run should have started (UTC). `at` is when it was logged, which can be days later, e.g. after the Pi was off. Null on events saved before this column existed (January 2027).
+- `events` has an index on `at`, for reading the history by time, and on `tap_id`, so that a tap's latest event is found fast among many other events.
 
 ### Overlap validation
 

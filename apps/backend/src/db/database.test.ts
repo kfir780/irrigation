@@ -1,8 +1,12 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tapListSchema } from '@irrigation/contract';
+import BetterSqlite3 from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Database, IN_MEMORY, openDatabase } from './database.js';
 import { events, schedules, system, taps } from './schema.js';
@@ -151,5 +155,38 @@ describe('a database file', () => {
     expect(db.$client.pragma('journal_mode', { simple: true })).toBe('wal');
     expect(db.$client.pragma('synchronous', { simple: true })).toBe(2); // FULL
     expect(db.$client.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+
+  /** A database as an older version left it: only its first migrations were applied. */
+  function createOldDatabase(path: string, migrationCount: number): BetterSqlite3.Database {
+    const folder = join(dir, 'old-migrations');
+    cpSync(fileURLToPath(new URL('../../drizzle', import.meta.url)), folder, { recursive: true });
+    const journalPath = join(folder, 'meta', '_journal.json');
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: unknown[] };
+    journal.entries = journal.entries.slice(0, migrationCount);
+    writeFileSync(journalPath, JSON.stringify(journal));
+
+    const client = new BetterSqlite3(path);
+    migrate(drizzle({ client }), { migrationsFolder: folder });
+    return client;
+  }
+
+  it('keeps the events saved before scheduled_at existed, without a planned time', () => {
+    const path = join(dir, 'irrigation.db');
+    const old = createOldDatabase(path, 3);
+    old
+      .prepare(
+        `INSERT INTO events (tap_id, type, source, schedule_id, occurrence_date, reason, boot_id, command_id, at)
+         VALUES (1, 'opened', 'manual', NULL, NULL, NULL, '0a1b2c3d', 'some-command', @at),
+                (2, 'skipped', 'schedule', 5, '2026-12-08', 'NOT_RUNNING', NULL, NULL, @at)`,
+      )
+      .run({ at: AT });
+    const before = old.prepare('SELECT * FROM events ORDER BY id').all() as object[];
+    old.close();
+
+    db = openDatabase(path);
+    const after = db.$client.prepare('SELECT * FROM events ORDER BY id').all();
+    expect(before).toHaveLength(2);
+    expect(after).toEqual(before.map((row) => ({ ...row, scheduled_at: null })));
   });
 });

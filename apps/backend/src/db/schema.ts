@@ -1,6 +1,6 @@
 import type { Day } from '@irrigation/contract';
 import { sql } from 'drizzle-orm';
-import { check, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 // Data model (DESIGN.md §6). After a change here, run `pnpm --filter @irrigation/backend
 // db:generate` to add a migration; never edit one that has already been applied.
@@ -58,6 +58,11 @@ export const events = sqliteTable(
     bootId: text('boot_id'),
     /** The command that caused the event, if any (DESIGN.md §6). */
     commandId: text('command_id'),
+    /**
+     * On `skipped`: when the run should have started. `at` is when it was logged, which can be
+     * days later. Null on events saved before this column existed.
+     */
+    scheduledAt: text('scheduled_at'),
     at: text('at').notNull(),
   },
   (table) => [
@@ -65,5 +70,9 @@ export const events = sqliteTable(
     uniqueIndex('events_occurrence_unique')
       .on(table.scheduleId, table.occurrenceDate)
       .where(sql`${table.type} IN ('opened', 'skipped')`),
+    // For the history, which is read by time.
+    index('events_at').on(table.at),
+    // For a tap's latest event, read on every report: it can be far back among other events.
+    index('events_tap_id').on(table.tapId),
   ],
 );
