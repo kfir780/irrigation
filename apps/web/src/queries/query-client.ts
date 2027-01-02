@@ -4,7 +4,7 @@ import { QueryClient } from '@tanstack/react-query';
 export const FRESH_MS = 60_000;
 
 /**
- * For taps and schedules only. Commands never go through it: it can hold a mutation back while
+ * For taps, schedules and the history only. Commands never go through it: it can hold a mutation back while
  * the phone is offline and send it later, and a tap must not open at another time than asked.
  */
 export function createQueryClient(): QueryClient {

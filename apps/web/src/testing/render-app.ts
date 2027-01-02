@@ -27,6 +27,7 @@ export function renderApp(
       createSchedule: unexpected,
       replaceSchedule: unexpected,
       deleteSchedule: unexpected,
+      getHistory: unexpected,
       ...queryApi,
     },
     queryClient: createQueryClient(),

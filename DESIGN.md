@@ -67,9 +67,10 @@ Wiring from the house to the valves already exists.
 - **Hebrew, right-to-left**, from the start. One language: all text is in one file (`apps/web/src/text/strings.ts`), so another could be added later.
 - Designed for a phone first and for non-technical users: plain words, large touch targets, and no state shown by color alone.
 - Button texts are verbs in the infinitive ("להשקות", "לעצור", "לשמור"). Times are always 24-hour, also where they are chosen, and always in Asia/Jerusalem.
-- Two screens:
+- Three screens:
   - **Main page:** the system switch in the header (turning off asks first), and a card per tap: name and rename, state and end time, next run, water or stop, link to its schedules.
   - **A tap's page:** its schedules: create, edit, enable or disable, delete.
+  - **History** (icon in the header, next to the system switch): what happened on each day, newest first: when each tap was open and why it opened and closed, and which scheduled runs did not happen and why. Older days are loaded with a button. Shows the taps' current names.
 - How the app gets its data and sends commands: §5, Web app client.
 
 ## 3. Architecture
@@ -226,7 +227,7 @@ The backend saves in `events` (§6) when the ESP32 goes offline, comes back and 
 - `before` (`YYYY-MM-DD`, optional) asks for the days before that day; without it, up to and including today. `nextBefore` is the `before` of the next request, or null if there is nothing older. It jumps over empty periods, so a page is only empty if there is nothing at all. Days are at home (Asia/Jerusalem).
 - **Order:** by time, newest first. Events are not always saved in the order of their times: a restart is saved with its boot time, and an `offline` 5 s late (§4). So items are sorted and put into days by `at`, and `id` only decides between equal times.
 - Every item has `kind`, `id` (of the event it starts with) and `at`:
-  - `run`: `{ tapId, openedBy, extendedAt, closedAt, closedBy }`. One item from open to close, on the day it started. `extendedAt` lists when schedules started while the tap was already open. `closedAt` and `closedBy` are null while it is open.
+  - `run`: `{ tapId, openedBy, extendedAt, closedAt, closedBy }`. One item from open to close, on the day it started. `extendedAt` lists when schedules started while the tap was already open; it did not always stay open longer because of it. `closedAt` and `closedBy` are null while it is open.
   - `skipped`: `{ tapId, reason }`, on the day it was **planned** for, with the planned start as `at`. `at` is null, and the item last in its day, for events from before `scheduled_at` existed. `reason` is a skip reason (§7), or `RESTARTED` if the ESP32 restarted.
   - `rejected`: `{ tapId, requestedBy, reason }`.
   - `offline`: `{ until, untilExact }`, for offline periods of **5 minutes or more** (`SHORT_DROP_MAX_SEC`), or that still last (`until` is null). `untilExact` is false for `NOT_WATCHED`: it came back then or earlier.
@@ -258,6 +259,7 @@ The backend saves in `events` (§6) when the ESP32 goes offline, comes back and 
   - Both lists are loaded again when the user returns to the app and when SSE reconnects. Schedules also when a tap opens or closes, when the clock gets synced, and when a next run starts.
   - An edit is sent once, and the list then takes the backend's answer, without loading again. After a failed edit the list is loaded again, since the edit may still have arrived.
   - Nothing waits for internet: the backend is on the home network.
+- **The history** is also loaded with TanStack Query, from the newest page each time its screen is opened. It is loaded again when a tap opens or closes, when SSE reconnects and when the user returns to the app: always back to the oldest day on screen, so the older days and the scroll position stay.
 
 ## 6. Data model (SQLite)
 
@@ -353,7 +355,7 @@ for each enabled schedule:
 | DB         | SQLite (`better-sqlite3`) + Drizzle (queries, migrations)                                                                   |
 | MQTT       | Mosquitto broker, `mqtt` (mqtt.js) client                                                                                   |
 | Time       | Luxon                                                                                                                       |
-| Web        | React + Vite, MUI (with its RTL setup), TanStack Query for taps and schedules; live state from SSE in a reducer (PWA later) |
+| Web        | React + Vite, MUI (RTL setup), TanStack Query for taps, schedules and history; live state from SSE in a reducer (PWA later) |
 | Firmware   | PlatformIO, Arduino framework, C++, **esp-mqtt** (QoS 1 publish; PubSubClient can only publish at QoS 0), ArduinoJson       |
 | Tests      | Vitest; Fastify `inject()` for API tests                                                                                    |
 | Deploy     | Docker Compose on Raspberry Pi OS 64-bit                                                                                    |
@@ -429,4 +431,5 @@ irrigation/
 - ~~Check whether the relay board is active-low, and how it is powered relative to the ESP32.~~ **Verified on the bench:** a generic 8-channel optocoupler module (SRD-05VDC-SL-C relays, PC817, JD-VCC jumper fitted), powered from the ESP32's VIN. It is active-low (IN at GND turns the relay on); 3.3V on IN keeps it fully off, and a floating IN is off, so a dead ESP32 means relays off. The firmware's off level and push-pull drive match (`firmware/include/pins.h`). **Power for the install:** a good 5V 2A USB charger into the ESP32, with the relay board on its VIN, through a short, thick cable. That is enough when watering one tap at a time: 2 relays on (the tap plus main, about 150 mA) plus the ESP32. The software does not limit how many taps are open (§2); see `firmware/README.md` before opening many together.
 - Final max schedule duration.
 - **RTC module (not in version 1):** after a power cut without internet, schedules wait until the internet is back (§7). An RTC module (e.g. DS3231) would fix that, but the backend would also have to accept it as a sign: `/sys/class/rtc/rtc0/hctosys` is 1 if the RTC set the clock at boot.
-- v2: `/history` screen, PWA install, remote access via VPN, OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.
+- v2: in the history screen, also offline periods, restarts and a filter by tap.
+- v2: PWA install, remote access via VPN, OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.

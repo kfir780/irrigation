@@ -1,6 +1,8 @@
 import {
   commandAcceptedSchema,
   errorResponseSchema,
+  HISTORY_URL,
+  historySchema,
   SCHEDULES_URL,
   scheduleListSchema,
   scheduleResponseSchema,
@@ -15,6 +17,7 @@ import {
   tapSchema,
   type CommandId,
   type ErrorCode,
+  type History,
   type OpenTapBody,
   type ScheduleId,
   type ScheduleInput,
@@ -116,6 +119,12 @@ export class ApiClient {
     return scheduleResponseSchema.parse(
       await this.request('PATCH', path, { enabled } satisfies SchedulePatch),
     );
+  }
+
+  /** The last days before this one (YYYY-MM-DD), by default up to today. */
+  async getHistory(before?: string): Promise<History> {
+    const query = before === undefined ? '' : `?${new URLSearchParams({ before }).toString()}`;
+    return historySchema.parse(await this.request('GET', `${HISTORY_URL}${query}`));
   }
 
   openTap(tapId: TapId, durationSec: number): Promise<CommandId> {

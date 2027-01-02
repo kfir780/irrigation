@@ -59,7 +59,7 @@ A task is done only when all of these pass: `pnpm lint`, `pnpm typecheck`, `pnpm
 - **Logging:** structured (pino), never `console.log` in backend code. Log every MQTT command published and every state/rejection received, with its `commandId`, so a command can be traced end to end.
 - **Config:** read from environment variables only, validated with zod at startup. Fail fast with a clear message if anything is missing.
 - **Time:** store timestamps in UTC (ISO 8601). Schedule times (`HH:mm`) are local wall-clock in Asia/Jerusalem, interpreted with Luxon.
-- **Web:** all text in `apps/web/src/text/strings.ts`, in Hebrew, with button texts as verbs in the infinitive. TanStack Query only for taps and schedules; commands (open, close, system) never go through it and are sent once (DESIGN.md §5, Web app client). No Redux.
+- **Web:** all text in `apps/web/src/text/strings.ts`, in Hebrew, with button texts as verbs in the infinitive. TanStack Query only for taps, schedules and the history; commands (open, close, system) never go through it and are sent once (DESIGN.md §5, Web app client). No Redux.
 - **DB:** schema changes only through Drizzle migrations. Never edit a migration that has already been applied; add a new one.
 
 ## Testing rules

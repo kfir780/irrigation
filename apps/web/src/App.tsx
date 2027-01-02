@@ -7,6 +7,7 @@ import { useRefreshLists } from './queries/use-lists.ts';
 import { useRoute } from './router.ts';
 import { strings } from './text/strings.ts';
 import { AppTheme } from './ui/AppTheme.tsx';
+import { HistoryScreen } from './ui/HistoryScreen.tsx';
 import { HomeScreen } from './ui/HomeScreen.tsx';
 import { TapPage } from './ui/TapPage.tsx';
 
@@ -25,11 +26,14 @@ function Screens({ connection, sender }: ScreensProps) {
   const [live, actions] = useGarden(connection, sender);
   const route = useRoute();
   useRefreshLists(live);
-  return route.screen === 'tap' ? (
-    <TapPage tapId={route.tapId} live={live} />
-  ) : (
-    <HomeScreen live={live} actions={actions} />
-  );
+  switch (route.screen) {
+    case 'home':
+      return <HomeScreen live={live} actions={actions} />;
+    case 'tap':
+      return <TapPage tapId={route.tapId} live={live} />;
+    case 'history':
+      return <HistoryScreen live={live} />;
+  }
 }
 
 export function App({ queryApi, queryClient, ...screens }: AppProps) {

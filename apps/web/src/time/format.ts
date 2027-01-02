@@ -28,7 +28,7 @@ const isoDateFormat = new Intl.DateTimeFormat('en-CA', {
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /** Calendar days at home, so that a day of 23 or 25 hours also counts as one. */
-function daysBetween(from: Date, to: Date): number {
+export function daysBetween(from: Date, to: Date): number {
   const dayNumber = (date: Date) => Date.parse(isoDateFormat.format(date)) / MS_PER_DAY;
   return dayNumber(to) - dayNumber(from);
 }
@@ -46,6 +46,18 @@ export function formatDayAndTime(date: Date, now: Date): string {
   if (days === 1) return `${strings.tomorrow} ${time}`;
   const weekday = weekdayFormat.format(date);
   return days < 7 ? `${weekday} ${time}` : `${weekday} ${dateFormat.format(date)} ${time}`;
+}
+
+/** A day that has passed, from YYYY-MM-DD: today, yesterday, or a weekday and the date. */
+export function formatDay(day: string, now: Date): string {
+  const date = new Date(`${day}T12:00:00Z`); // Noon, so it is the same day at home.
+  const days = daysBetween(date, now);
+  if (days === 0) return strings.today;
+  if (days === 1) return strings.yesterday;
+  const shortDate = dateFormat.format(date);
+  // Without the year, an older day would look like one of the last year.
+  const year = days < 365 ? '' : `.${day.slice(0, 4)}`;
+  return `${weekdayFormat.format(date)} ${shortDate}${year}`;
 }
 
 /**

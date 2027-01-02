@@ -10,6 +10,7 @@ export type QueryApi = Pick<
   | 'createSchedule'
   | 'replaceSchedule'
   | 'deleteSchedule'
+  | 'getHistory'
 >;
 
 /** Gives the queries their API, so that tests can pass a fake one. */
