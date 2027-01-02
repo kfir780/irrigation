@@ -1,6 +1,5 @@
 import {
   SSE_EVENTS,
-  SSE_PING_INTERVAL_SEC,
   SSE_SILENCE_TIMEOUT_SEC,
   sseCommandRejectedSchema,
   sseStateSchema,
@@ -15,7 +14,6 @@ export interface LiveSource {
 
 export const RETRY_DELAY_MS = 3_000;
 const SILENCE_TIMEOUT_MS = SSE_SILENCE_TIMEOUT_SEC * 1000;
-const PING_INTERVAL_MS = SSE_PING_INTERVAL_SEC * 1000;
 
 /**
  * Keeps one GET /events stream open and reports what arrives on it (DESIGN.md §5, SSE).
@@ -26,14 +24,9 @@ const PING_INTERVAL_MS = SSE_PING_INTERVAL_SEC * 1000;
 export class LiveConnection {
   private source: LiveSource | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private lastEventAt = 0;
   private dispatch: (action: LiveAction) => void = () => undefined;
 
-  constructor(
-    private readonly openSource: () => LiveSource,
-    /** Milliseconds. Unlike a timer, it also counts the time that the phone was asleep. */
-    private readonly now: () => number = Date.now,
-  ) {}
+  constructor(private readonly openSource: () => LiveSource) {}
 
   private setTimer(callback: () => void, delayMs: number): void {
     clearTimeout(this.timer);
@@ -53,7 +46,6 @@ export class LiveConnection {
   };
 
   private expectNextEvent(): void {
-    this.lastEventAt = this.now();
     this.setTimer(this.retryLater, SILENCE_TIMEOUT_MS);
   }
 
@@ -95,10 +87,12 @@ export class LiveConnection {
     this.open();
   };
 
-  /** Phones freeze hidden pages, timers included. If a ping was missed, do not wait for the timer. */
+  /**
+   * Phones freeze hidden pages, and the network may have changed meanwhile (e.g. Tailscale was
+   * turned off). An old stream can look alive for a while, so returning always opens a new one.
+   */
   private readonly onVisibilityChange = (): void => {
-    if (document.visibilityState !== 'visible') return;
-    if (!this.source || this.now() - this.lastEventAt > PING_INTERVAL_MS) this.reconnectNow();
+    if (document.visibilityState === 'visible') this.reconnectNow();
   };
 
   /** Connects and stays connected. Returns the function that stops it. */

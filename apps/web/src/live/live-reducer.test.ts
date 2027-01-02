@@ -53,6 +53,32 @@ describe('the state', () => {
     expect(liveReducer(lost, closed).connection).toBe('live');
   });
 
+  it('does not call a command failed while the connection is lost, until a state decides', () => {
+    const lost: LiveAction = { type: 'connection-lost' };
+    const noAnswer = { kind: 'no-answer' } as const;
+    const failed: LiveAction = { type: 'command-failed', target: 1, attempt: 1, failure: noAnswer };
+    // Just before the connection was lost, or meanwhile: a phone runs its frozen timers in any order.
+    for (const actions of [
+      [accepted, notConfirmed(), lost],
+      [accepted, lost, notConfirmed()],
+      [failed, lost],
+      [lost, failed],
+      [lost, failed, lost],
+    ]) {
+      const waiting = run(closed, sent(), ...actions);
+      expect(waiting.commands.get(1)).toMatchObject({ action: 'open', attempt: 1 });
+      expect(waiting.commands.get(1)?.failure).toBeUndefined();
+      expect(liveReducer(waiting, tap1Open).commands.size).toBe(0);
+      const kind = actions.includes(failed) ? 'no-answer' : 'not-confirmed';
+      expect(liveReducer(waiting, closed).commands.get(1)?.failure).toEqual({ kind });
+    }
+  });
+
+  it('keeps a certain failure when the connection is lost', () => {
+    const lost = run(closed, sent(), accepted, rejected(OURS), { type: 'connection-lost' });
+    expect(lost.commands.get(1)?.failure).toEqual(REJECTED);
+  });
+
   it('is never changed by a command', () => {
     const before = run(closed);
     const after = [sent(), accepted, notConfirmed()].reduce(liveReducer, before);

@@ -57,8 +57,32 @@ function isDone(target: CommandTarget, action: CommandAction, { active, taps }: 
   }
 }
 
-function withoutDone(commands: Commands, state: SseState): Commands {
-  return new Map([...commands].filter(([target, { action }]) => !isDone(target, action, state)));
+/** We got no answer in time, which does not mean that it did not work. */
+function isUnsure({ kind }: CommandFailure): boolean {
+  return kind === 'no-answer' || kind === 'not-confirmed';
+}
+
+/** Without a connection we cannot know, so wait with saying that a command may have failed. */
+function holdUnsure(commands: Commands): Commands {
+  return new Map(
+    [...commands].map(([target, command]) => {
+      const { failure, ...waiting } = command;
+      if (!failure || !isUnsure(failure)) return [target, command];
+      return [target, { ...waiting, unsureFailure: failure }];
+    }),
+  );
+}
+
+/** Removes the commands that worked. For the others, what we were not sure of is now a failure. */
+function settle(commands: Commands, state: SseState): Commands {
+  return new Map(
+    [...commands]
+      .filter(([target, { action }]) => !isDone(target, action, state))
+      .map(([target, { unsureFailure, ...command }]) => {
+        const failure = command.failure ?? unsureFailure;
+        return [target, { ...command, ...(failure && { failure }) }];
+      }),
+  );
 }
 
 /** Changes the command only if it is still the latest one for its target and still waits. */
@@ -91,10 +115,14 @@ export function liveReducer(current: LiveState, action: LiveAction): LiveState {
         ...current,
         connection: 'live',
         system: action.state,
-        commands: withoutDone(current.commands, action.state),
+        commands: settle(current.commands, action.state),
       };
     case 'connection-lost':
-      return { ...current, connection: 'reconnecting' };
+      return {
+        ...current,
+        connection: 'reconnecting',
+        commands: holdUnsure(current.commands),
+      };
     case 'history-changed':
       return { ...current, historyChanges: current.historyChanges + 1 };
     case 'command-sent': {
@@ -113,7 +141,11 @@ export function liveReducer(current: LiveState, action: LiveAction): LiveState {
         return { ...accepted, failure: { kind: 'rejected', reason: early.reason } };
       });
     case 'command-failed':
-      return updateWaiting(current, action, (command) => ({ ...command, failure: action.failure }));
+      return updateWaiting(current, action, (command) =>
+        current.connection !== 'live' && isUnsure(action.failure)
+          ? { ...command, unsureFailure: action.failure }
+          : { ...command, failure: action.failure },
+      );
     case 'command-rejected':
       return {
         ...current,

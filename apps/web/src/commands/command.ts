@@ -33,6 +33,11 @@ export interface Command {
   readonly commandId?: CommandId;
   /** Rejections that came before the commandId: one of them may be for this command. */
   readonly earlyRejections: readonly { commandId: CommandId; reason: RejectionReason }[];
+  /**
+   * It may have failed, but the connection is lost, so we may have missed that it worked. The
+   * next state decides.
+   */
+  readonly unsureFailure?: CommandFailure;
   /** Undefined while we wait for the result. */
   readonly failure?: CommandFailure;
 }
