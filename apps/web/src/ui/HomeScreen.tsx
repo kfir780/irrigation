@@ -1,6 +1,8 @@
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
+import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
+import SvgIcon from '@mui/material/SvgIcon';
+import Tooltip from '@mui/material/Tooltip';
 import { SYSTEM } from '../commands/command.ts';
 import type { LiveState } from '../live/live-reducer.ts';
 import type { GardenActions } from '../live/use-garden.ts';
@@ -20,7 +22,20 @@ interface HomeScreenProps {
   readonly actions: GardenActions;
 }
 
-/** The switch of the whole system in the header, what is wrong, if anything, and all taps. */
+/** A clock with an arrow back. The tooltip is also the link's name for screen readers. */
+function HistoryLink() {
+  return (
+    <Tooltip title={strings.history}>
+      <IconButton color="inherit" href={HISTORY_HREF}>
+        <SvgIcon>
+          <path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.06 4.94l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z" />
+        </SvgIcon>
+      </IconButton>
+    </Tooltip>
+  );
+}
+
+/** The history and the switch of the whole system in the header, what is wrong, if anything, and all taps. */
 export function HomeScreen({ live, actions }: HomeScreenProps) {
   const now = useNow();
   const schedules = useSchedules().data ?? [];
@@ -32,14 +47,17 @@ export function HomeScreen({ live, actions }: HomeScreenProps) {
     <PageShell
       title={strings.appTitle}
       side={
-        system && (
-          <SystemSwitch
-            active={system.active}
-            current={current}
-            command={systemCommand}
-            actions={actions}
-          />
-        )
+        <Stack direction="row" sx={{ alignItems: 'center' }}>
+          <HistoryLink />
+          {system && (
+            <SystemSwitch
+              active={system.active}
+              current={current}
+              command={systemCommand}
+              actions={actions}
+            />
+          )}
+        </Stack>
       }
     >
       <StatusBanner live={live} />
@@ -69,9 +87,6 @@ export function HomeScreen({ live, actions }: HomeScreenProps) {
           ))}
         </Stack>
       )}
-      <Button fullWidth variant="outlined" href={HISTORY_HREF} sx={{ marginBlockStart: 2 }}>
-        {strings.toHistory}
-      </Button>
     </PageShell>
   );
 }

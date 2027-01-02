@@ -70,7 +70,7 @@ Wiring from the house to the valves already exists.
 - Three screens:
   - **Main page:** the system switch in the header (turning off asks first), and a card per tap: name and rename, state and end time, next run, water or stop, link to its schedules.
   - **A tap's page:** its schedules: create, edit, enable or disable, delete.
-  - **History** (link below the taps): what happened on each day, newest first: when each tap was open and why it opened and closed, and which scheduled runs did not happen and why. Older days are loaded with a button. Shows the taps' current names.
+  - **History** (icon in the header, next to the system switch): what happened on each day, newest first: when each tap was open and why it opened and closed, and which scheduled runs did not happen and why. Older days are loaded with a button. Shows the taps' current names.
 - How the app gets its data and sends commands: §5, Web app client.
 
 ## 3. Architecture

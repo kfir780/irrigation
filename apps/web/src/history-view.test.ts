@@ -195,7 +195,7 @@ describe('the screen', () => {
     await open('');
     await receive();
     expect(getHistory).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('link', { name: strings.toHistory }));
+    fireEvent.click(screen.getByRole('link', { name: strings.history }));
     await settle(10);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(strings.history);
     fireEvent.click(screen.getByRole('link', { name: strings.back }));
@@ -254,7 +254,7 @@ describe('the screen', () => {
     getHistory.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)));
     await open('');
     await receiveOpen(true);
-    fireEvent.click(screen.getByRole('link', { name: strings.toHistory }));
+    fireEvent.click(screen.getByRole('link', { name: strings.history }));
     await settle(10);
     getHistory.mockResolvedValue(page(null, today(run('11:50', '11:59'))));
     await receiveOpen(false);

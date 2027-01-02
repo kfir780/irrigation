@@ -189,7 +189,6 @@ export const strings = {
   openedManually: 'הופעל ידנית',
 
   history: 'היסטוריה',
-  toHistory: 'להיסטוריה',
   showOlder: 'להציג ימים קודמים',
   historyNotLoaded: 'לא ניתן לטעון את ההיסטוריה',
   noHistory: 'אין עדיין היסטוריה',
