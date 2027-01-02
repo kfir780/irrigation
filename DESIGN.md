@@ -60,7 +60,8 @@ Wiring from the house to the valves already exists.
 ### Access
 
 - Home network only. No authentication: all household members are trusted.
-- Remote access, if wanted later: VPN (e.g. Tailscale). It does not change the architecture.
+- Remote access: **Tailscale** on the Pi and on each phone. `tailscale serve` gives the app an HTTPS address that only the household's own devices can reach. Never `tailscale funnel`, which would put it on the public internet: the app has no login. See the README.
+- The app can be installed on a phone from the HTTPS address (§5, Web app client).
 
 ### Web app
 
@@ -123,7 +124,7 @@ Wiring from the house to the valves already exists.
 - Mirrors device state from MQTT and pushes it to browsers over SSE.
 - Validates every command before sending it (the ESP32 check is the second line of defense).
 
-**Web app**: React, served by the backend. One responsive app for phone and PC (PWA later).
+**Web app**: React, served by the backend. One responsive app for phone and PC, which can be installed on a phone.
 
 ## 4. MQTT contract
 
@@ -253,9 +254,13 @@ The backend saves in `events` (§6) when the ESP32 goes offline, comes back and 
 
 - **One origin:** the app calls the API with paths like `/taps` on its own origin, so the backend needs no CORS. In development, Vite passes these paths on to the backend.
 - **Screens are in the URL's hash** (`#/taps/3`), because real paths like `/taps` belong to the API. So the backend only has to serve `index.html` at `/` and the asset files, with no fallback for other paths.
-- **Serving the build:** the backend serves the folder in `WEB_DIST_DIR` (set in the Docker image; unset in development, where Vite serves the app). `index.html` is sent with `Cache-Control: no-cache`, so a phone always gets the latest build; the hashed files in `/assets/` are cached for a year (`immutable`). Every other path keeps the JSON 404. Nothing compresses or buffers responses, so the SSE stream reaches the browser as it is sent.
+- **Serving the build:** the backend serves the folder in `WEB_DIST_DIR` (set in the Docker image; unset in development, where Vite serves the app). `index.html` is sent with `Cache-Control: no-cache`, so a phone always gets the latest build, and so are the manifest and the icons; the hashed files in `/assets/` are cached for a year (`immutable`). Every other path keeps the JSON 404. Nothing compresses or buffers responses, so the SSE stream reaches the browser as it is sent.
+- **Installed on a phone (PWA):** a manifest and icons in `apps/web/public`, and **no service worker**. Neither Android (Chrome) nor the iPhone needs one to install an app, and without it nothing can show an old version, answer from a cache or send a command later. The price: when the app is opened while the server can't be reached, the phone shows the browser's own error page. The manifest and `index.html` repeat the names and the color of the app; a test compares them.
+- **Nothing from the API is cached:** every answer, errors and SSE included, has `Cache-Control: no-store`. Only the web app's own files have another value.
+- **Returning to the app always opens a new SSE stream**, also if the old one was heard a moment ago: meanwhile the phone may have changed networks. Until the new stream's first state, the app says that it is reconnecting. While the app stays on screen, a connection that dies silently is noticed after 75 s (see SSE above).
+- **A new version arrives by itself:** each time the connection is live again, the app asks the server for `index.html` and compares the name of its script, which has a hash of the content. If it is another one, the app also loads that script and then reloads, on the same screen. Only right after the server's answer, and only once for each build; if anything fails, it stays as it is. It waits while the app is hidden, a dialog is open, an edit is being saved, or a command has no result yet or has a failure on screen, and then asks the server again.
 - **Live state** (tap open or closed, end times, names, system mode) comes only from SSE and is kept in a reducer.
-- **Commands** (open, close, system on or off) are sent once, outside TanStack Query, and never tried again: it could hold one back while the phone is offline and send it later, and a tap must not open at another time than asked. If the ESP32 does not report the change within 15 s after the 202, the app says that it was not confirmed.
+- **Commands** (open, close, system on or off) are sent once, outside TanStack Query, and never tried again: it could hold one back while the phone is offline and send it later, and a tap must not open at another time than asked. If the ESP32 does not report the change within 15 s after the 202, the app says that it was not confirmed. While the connection is lost, the app does not say that a command may have failed: it may have missed that it worked. The next state decides.
 - **Taps and schedules** are loaded with TanStack Query:
   - A list younger than 60 s is not loaded again when the screen changes.
   - Both lists are loaded again when the user returns to the app and when SSE reconnects. Schedules also when a tap opens or closes, when the clock gets synced, and when a next run starts.
@@ -358,7 +363,7 @@ for each enabled schedule:
 | DB         | SQLite (`better-sqlite3`) + Drizzle (queries, migrations)                                                                   |
 | MQTT       | Mosquitto broker, `mqtt` (mqtt.js) client                                                                                   |
 | Time       | Luxon                                                                                                                       |
-| Web        | React + Vite, MUI (RTL setup), TanStack Query for taps, schedules and history; live state from SSE in a reducer (PWA later) |
+| Web        | React + Vite, MUI (RTL setup), TanStack Query for taps, schedules and history; live state from SSE in a reducer; a PWA (§5) |
 | Firmware   | PlatformIO, Arduino framework, C++, **esp-mqtt** (QoS 1 publish; PubSubClient can only publish at QoS 0), ArduinoJson       |
 | Tests      | Vitest; Fastify `inject()` for API tests                                                                                    |
 | Deploy     | Docker Compose on Raspberry Pi OS 64-bit                                                                                    |
@@ -434,4 +439,4 @@ irrigation/
 - ~~Check whether the relay board is active-low, and how it is powered relative to the ESP32.~~ **Verified on the bench:** a generic 8-channel optocoupler module (SRD-05VDC-SL-C relays, PC817, JD-VCC jumper fitted), powered from the ESP32's VIN. It is active-low (IN at GND turns the relay on); 3.3V on IN keeps it fully off, and a floating IN is off, so a dead ESP32 means relays off. The firmware's off level and push-pull drive match (`firmware/include/pins.h`). **Power for the install:** a good 5V 2A USB charger into the ESP32, with the relay board on its VIN, through a short, thick cable. That is enough when watering one tap at a time: 2 relays on (the tap plus main, about 150 mA) plus the ESP32. The software does not limit how many taps are open (§2); see `firmware/README.md` before opening many together.
 - Final max schedule duration.
 - **RTC module (not in version 1):** after a power cut without internet, schedules wait until the internet is back (§7). An RTC module (e.g. DS3231) would fix that, but the backend would also have to accept it as a sign: `/sys/class/rtc/rtc0/hctosys` is 1 if the RTC set the clock at boot.
-- v2: PWA install, remote access via VPN, OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.
+- Later: OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.

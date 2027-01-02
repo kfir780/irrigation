@@ -159,6 +159,42 @@ If `git pull` changed a file in `deploy/systemd/`, install it again (step 7).
   docker compose start backend
   ```
 
+## Use the app away from home, and install it on a phone
+
+[Tailscale](https://tailscale.com) connects the phones to the Pi over a private network, also away
+from home, and gives the app the HTTPS address that installing it needs.
+
+> **Never use `tailscale funnel`.** It puts the app on the public internet, and the app has no
+> login: anyone could open the taps. `tailscale serve` is for your own devices only.
+
+1. **Install Tailscale on the Pi** as described in
+   [its guide for Linux](https://tailscale.com/docs/install/linux), then connect it to your account:
+
+   ```sh
+   sudo tailscale up
+   ```
+
+2. **Keep the Pi connected.** In the Tailscale admin console, under Machines, choose **Disable key
+   expiry** for the Pi. Otherwise it drops out of the network after some months.
+3. **Turn on HTTPS.** In the admin console, under DNS, turn on **MagicDNS** and **HTTPS
+   Certificates**. The Pi's Tailscale name then appears in a public list of certificates. That does
+   not let anyone in.
+4. **Serve the app.** It stays on after a reboot:
+
+   ```sh
+   sudo tailscale serve --bg 80
+   tailscale serve status          # https://<pi-name>.<tailnet>.ts.net (tailnet only)
+   ```
+
+5. **On each phone,** install the Tailscale app, sign in and turn it on. Then open the address from
+   step 4 (not `http://home-pi.local`) and install the app:
+   - **Android (Chrome):** menu ⋮ → **Install app** (or **Add to Home screen** → **Install**).
+   - **iPhone (Safari):** Share → **Add to Home Screen**.
+
+The installed app needs Tailscale to be on, also at home. If it is off, the phone shows its own
+error page: turn Tailscale on and open the app again. New versions arrive by themselves after the Pi
+is updated.
+
 ## Scripts
 
 | Command                 | What it does                                   |
