@@ -7,6 +7,7 @@ import { rejectionReasonSchema } from './mqtt.js';
 export const SSE_EVENTS = {
   state: 'state',
   commandRejected: 'command-rejected',
+  historyChanged: 'history-changed',
   ping: 'ping',
 } as const;
 
@@ -38,6 +39,12 @@ export const sseCommandRejectedSchema = z.object({
 });
 
 /**
+ * `event: history-changed`: something was added to the history, so GET /history has a new answer.
+ * Sent only after it was saved, and once for everything that was saved together.
+ */
+export const sseHistoryChangedSchema = z.object({});
+
+/**
  * `event: ping`: shows that the connection still works. A real event, not a comment, because
  * browsers hide comments from the page. It has data because they also drop events without it.
  */
@@ -47,4 +54,5 @@ export type TapSource = z.infer<typeof tapSourceSchema>;
 export type SseTapState = z.infer<typeof sseTapStateSchema>;
 export type SseState = z.infer<typeof sseStateSchema>;
 export type SseCommandRejected = z.infer<typeof sseCommandRejectedSchema>;
+export type SseHistoryChanged = z.infer<typeof sseHistoryChangedSchema>;
 export type SsePing = z.infer<typeof ssePingSchema>;

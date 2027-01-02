@@ -46,6 +46,11 @@ it('passes on each rejected command', () => {
   expect(actions).toEqual([{ type: 'command-rejected', rejection }]);
 });
 
+it('passes on that the history changed', () => {
+  sources.latest.receive(SSE_EVENTS.historyChanged, '{}');
+  expect(actions).toEqual([{ type: 'history-changed' }]);
+});
+
 it.each(['not JSON', '{"online":true}', 'null'])('logs and ignores the bad state %j', (data) => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   sources.latest.receive(SSE_EVENTS.state, data);

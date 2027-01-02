@@ -48,16 +48,28 @@ export function formatDayAndTime(date: Date, now: Date): string {
   return days < 7 ? `${weekday} ${time}` : `${weekday} ${dateFormat.format(date)} ${time}`;
 }
 
+/** A weekday and the date. `days`: how many days ago. */
+function weekdayAndDate(date: Date, days: number): string {
+  // Without the year, an older day would look like one of the last year.
+  const year = days < 365 ? '' : `.${isoDateFormat.format(date).slice(0, 4)}`;
+  return `${weekdayFormat.format(date)} ${dateFormat.format(date)}${year}`;
+}
+
 /** A day that has passed, from YYYY-MM-DD: today, yesterday, or a weekday and the date. */
 export function formatDay(day: string, now: Date): string {
   const date = new Date(`${day}T12:00:00Z`); // Noon, so it is the same day at home.
   const days = daysBetween(date, now);
   if (days === 0) return strings.today;
   if (days === 1) return strings.yesterday;
-  const shortDate = dateFormat.format(date);
-  // Without the year, an older day would look like one of the last year.
-  const year = days < 365 ? '' : `.${day.slice(0, 4)}`;
-  return `${weekdayFormat.format(date)} ${shortDate}${year}`;
+  return weekdayAndDate(date, days);
+}
+
+/** When something ended, for a text that starts with the time it began. */
+export function formatEnd(start: Date, end: Date): string {
+  const days = daysBetween(start, end);
+  if (days <= 0) return formatTime(end);
+  if (days === 1) return strings.nextDay(formatTime(end));
+  return `${weekdayAndDate(end, 0)} ${formatTime(end)}`;
 }
 
 /**

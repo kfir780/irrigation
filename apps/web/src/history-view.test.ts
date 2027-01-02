@@ -1,4 +1,11 @@
-import type { History, HistoryDay, HistoryItem, HistoryRun, SseState } from '@irrigation/contract';
+import {
+  SSE_EVENTS,
+  type History,
+  type HistoryDay,
+  type HistoryItem,
+  type HistoryRun,
+  type SseState,
+} from '@irrigation/contract';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueryApi } from './queries/query-api.ts';
@@ -12,6 +19,7 @@ const NOW = new Date('2026-12-31T10:00:00Z'); // Thursday 12:00 at home.
 
 const getHistory = vi.fn<QueryApi['getHistory']>();
 const listTaps = vi.fn<QueryApi['listTaps']>();
+const listSchedules = vi.fn<QueryApi['listSchedules']>();
 const noCommand = () => Promise.reject(new Error('No commands in these tests'));
 
 let sources: FakeLiveSources;
@@ -19,6 +27,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   sources = new FakeLiveSources();
   getHistory.mockReset();
+  listSchedules.mockReset().mockResolvedValue([]);
   listTaps.mockReset().mockResolvedValue([{ id: 2, name: 'Roses' }]);
 });
 afterEach(() => {
@@ -56,6 +65,13 @@ async function receive(changes: Partial<SseState> = {}): Promise<void> {
   });
   await settle();
 }
+/** The backend saved something. */
+async function historyChanged(): Promise<void> {
+  act(() => {
+    sources.latest.receive(SSE_EVENTS.historyChanged, '{}');
+  });
+  await settle();
+}
 const receiveOpen = (tap1Open: boolean) =>
   receive({
     taps: [
@@ -67,7 +83,7 @@ const receiveOpen = (tap1Open: boolean) =>
 async function open(hash = HISTORY_HREF): Promise<void> {
   window.location.hash = hash;
   const commands = { openTap: noCommand, closeTap: noCommand, setActive: noCommand };
-  renderApp(sources, commands, { listTaps, getHistory });
+  renderApp(sources, commands, { listTaps, listSchedules, getHistory });
   await settle();
 }
 async function click(name: string): Promise<void> {
@@ -203,28 +219,20 @@ describe('the screen', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(strings.appTitle);
   });
 
-  it('groups by day, and hides days on which only the connection changed', async () => {
-    const restarted = {
-      kind: 'restarted',
-      id: 902,
-      at: home('08:00'),
-      reason: 'POWER_ON',
-    } as const;
+  it('groups by day, newest first', async () => {
     getHistory.mockResolvedValue(
       page(
         null,
-        today(restarted, run('06:00', '06:10')),
-        day('2026-12-30', restarted),
+        today(run('07:00', '07:10'), run('06:00', '06:10')),
         day('2026-12-29', run('2026-12-29T06:00', '2026-12-29T06:10')),
       ),
     );
     await open();
     await receive();
     expect(dayNames()).toEqual(['היום', 'יום שלישי 29.12']);
-    expect(rows()).toHaveLength(2);
     expect(screen.getByText(strings.noOlderDays)).toBeTruthy();
     const section = screen.getByRole('region', { name: 'היום' });
-    expect(within(section).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(section).getAllByRole('listitem')).toHaveLength(2);
   });
 
   it('says when there is no history at all', async () => {
@@ -232,13 +240,6 @@ describe('the screen', () => {
     await open();
     expect(screen.getByText(strings.noHistory)).toBeTruthy();
     expect(screen.queryByRole('button', { name: strings.showOlder })).toBeNull();
-  });
-
-  it('says when nothing was watered in the days so far, and can show older ones', async () => {
-    getHistory.mockResolvedValue(page('2026-12-24', day('2026-12-30')));
-    await open();
-    expect(screen.getByText(strings.noRunsInTheseDays)).toBeTruthy();
-    expect(screen.getByRole('button', { name: strings.showOlder })).toBeTruthy();
   });
 
   it('names a tap also before the live state arrives, or if it is not known', async () => {
@@ -249,7 +250,7 @@ describe('the screen', () => {
     expect(rows().map(([name]) => name)).toEqual(['Roses', 'ברז 9']);
   });
 
-  it('loads again if a tap closes before the first answer, which may be too old', async () => {
+  it('loads again if something changes before the first answer, which may be too old', async () => {
     let answerFirst: (history: History) => void = () => undefined;
     getHistory.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)));
     await open('');
@@ -258,6 +259,7 @@ describe('the screen', () => {
     await settle(10);
     getHistory.mockResolvedValue(page(null, today(run('11:50', '11:59'))));
     await receiveOpen(false);
+    await historyChanged();
     answerFirst(page(null, today(run('11:50', null))));
     await settle();
     expect(rows()[0]?.[1]).toBe('11:50 עד 11:59 (9 דקות)');
@@ -303,7 +305,7 @@ describe('older days', () => {
     expect(dayNames()).toEqual(['יום שלישי 29.12', 'יום שלישי 22.12']);
   });
 
-  describe('when a tap opens or closes', () => {
+  describe('when the history changes', () => {
     /** Two pages on screen, scrolled down, with tap 1 open. */
     async function openTwoPages(): Promise<void> {
       const stillOpen = today(run('11:50', null, { id: 500 }));
@@ -331,6 +333,8 @@ describe('older days', () => {
       );
 
       await receiveOpen(false);
+      expect(getHistory).not.toHaveBeenCalled(); // It is not saved yet.
+      await historyChanged();
 
       expect(rows()[0]?.slice(1)).toEqual(['11:50 עד 11:59 (9 דקות)', 'הופעל ידנית', 'נעצר ידנית']);
       expect(dayNames()).toEqual(['היום', 'יום שלישי 22.12']);
@@ -343,14 +347,15 @@ describe('older days', () => {
     it('keeps everything on screen while it loads', async () => {
       await openTwoPages();
       getHistory.mockReturnValue(new Promise(() => undefined));
-      await receiveOpen(false);
+      await historyChanged();
       expect(dayNames()).toEqual(['היום', 'יום שלישי 22.12']);
       expect(screen.queryByText(strings.loading)).toBeNull();
     });
 
-    it('does not load again for a report without an opened or closed tap', async () => {
+    it('does not load again for a report of the device, or a command', async () => {
       await openTwoPages();
       await receiveOpen(true);
+      await receiveOpen(false);
       expect(getHistory).not.toHaveBeenCalled();
     });
 
@@ -366,8 +371,62 @@ describe('older days', () => {
             : page('2026-10-30', NOV_1),
         ),
       );
-      await receiveOpen(true);
+      await historyChanged();
       expect(dayNames()).toEqual(['היום', 'יום ראשון 1.11']);
+    });
+
+    it('loads at most twice for a burst of changes, and the last one is included', async () => {
+      getHistory.mockResolvedValue(page(null, today(run('06:00', '06:10'))));
+      await open();
+      await receive();
+      getHistory.mockClear();
+
+      // Every answer has what was saved when it was asked for, and arrives 50 ms later.
+      const saved: HistoryRun[] = [];
+      getHistory.mockImplementation(() => {
+        const answer = page(null, today(...saved));
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            resolve(answer);
+          }, 50);
+        });
+      });
+      for (let minute = 10; minute < 50; minute++) {
+        saved.unshift(run(`08:${String(minute)}`, `08:${String(minute)}:30`));
+        await historyChanged();
+        await settle(1);
+      }
+      await settle(200);
+
+      expect(getHistory).toHaveBeenCalledTimes(2);
+      expect(rows()).toHaveLength(40);
+      expect(rows()[0]?.[1]).toBe('08:49 (פחות מדקה)');
+    });
+
+    it('loads again for a later change, also after a load that failed', async () => {
+      getHistory.mockResolvedValue(page(null, today(run('06:00', '06:10'))));
+      await open();
+      await receive();
+      getHistory.mockRejectedValue(new Error('No connection'));
+      await historyChanged();
+      await settle(30_000); // The query's own retries.
+      expect(rows()).toHaveLength(1);
+      expect(screen.getByText(strings.historyNotLoaded)).toBeTruthy();
+      getHistory.mockResolvedValue(page(null, today(run('07:00', '07:10'), run('06:00', '06:10'))));
+      await historyChanged();
+      expect(rows()).toHaveLength(2);
+      expect(screen.queryByText(strings.historyNotLoaded)).toBeNull();
+    });
+
+    it.each(['', '#/taps/1'])('loads nothing on the other screens (%j)', async (hash) => {
+      await open(hash);
+      await receive();
+      listTaps.mockClear();
+      listSchedules.mockClear();
+      await historyChanged();
+      expect(getHistory).not.toHaveBeenCalled();
+      expect(listTaps).not.toHaveBeenCalled();
+      expect(listSchedules).not.toHaveBeenCalled();
     });
 
     it('does not lose or repeat older days that arrive during the reload', async () => {
@@ -381,7 +440,7 @@ describe('older days', () => {
           ? new Promise((resolve) => (answerReload = resolve))
           : Promise.resolve(page('2026-12-15', DEC_22)),
       );
-      await receiveOpen(false);
+      await historyChanged();
       await click(strings.showOlder);
       answerReload(first);
       await settle();
@@ -404,5 +463,175 @@ describe('older days', () => {
     expect(getHistory).not.toHaveBeenCalled();
     await receive();
     expect(getHistory).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the contact with the device', () => {
+  const offline = { kind: 'offline', id: 903, at: home('14:20'), untilExact: true } as const;
+  const NO_CONTACT = 'אין קשר עם בקר ההשקיה';
+  const HAD_NO_CONTACT = 'לא היה קשר עם בקר ההשקיה';
+
+  it.each([
+    ['15:05', '14:20 עד 15:05 (45 דקות)'],
+    ['15:20', '14:20 עד 15:20 (שעה)'],
+    ['15:21', '14:20 עד 15:21 (שעה ודקה אחת)'],
+    ['16:25', '14:20 עד 16:25 (שעתיים ו-5 דקות)'],
+    ['21:30', '14:20 עד 21:30 (7 שעות ו-10 דקות)'],
+    ['2027-01-01T00:30', '14:20 עד 00:30 למחרת (10 שעות ו-10 דקות)'],
+    ['2027-01-01T14:50', '14:20 עד 14:50 למחרת (יום)'],
+    ['2027-01-02T16:20', '14:20 עד יום שבת 2.1 16:20 (יומיים ושעתיים)'],
+    ['2027-01-03T17:20', '14:20 עד יום ראשון 3.1 17:20 (3 ימים ו-3 שעות)'],
+  ])('was lost until %s', async (until, expected) => {
+    expect(await show({ ...offline, until: home(until) })).toEqual([HAD_NO_CONTACT, expected]);
+  });
+
+  it.each([
+    ['16:10', 'מ-14:20, הקשר חזר ב-16:10 או לפני כן'],
+    ['2027-01-01T06:00', 'מ-14:20, הקשר חזר ב-06:00 למחרת או לפני כן'],
+    ['2027-01-02T09:15', 'מ-14:20, הקשר חזר ביום שבת 2.1 09:15 או לפני כן'],
+  ])('was lost until %s at the latest', async (until, expected) => {
+    const item = { ...offline, until: home(until), untilExact: false };
+    expect(await show(item)).toEqual([HAD_NO_CONTACT, expected]);
+  });
+
+  it('is still lost', async () => {
+    expect(await show({ ...offline, until: null }, { online: false })).toEqual([
+      NO_CONTACT,
+      'מ-14:20, הקשר עוד לא חזר',
+    ]);
+  });
+
+  it('was lost, and we lost the server too', async () => {
+    await show({ ...offline, until: null }, { online: false });
+    act(() => {
+      sources.latest.fail();
+    });
+    expect(rows()[0]).toEqual([HAD_NO_CONTACT, 'מ-14:20, לא ידוע אם הקשר חזר']);
+  });
+
+  it.each([
+    ['POWER_ON', 'כנראה החשמל לבקר נותק וחזר'],
+    ['BROWNOUT', 'החשמל שהגיע לבקר היה חלש מדי'],
+    ['WATCHDOG', 'הבקר נתקע והופעל מחדש אוטומטית'],
+    ['SOFTWARE', 'הבקר הפעיל את עצמו מחדש'],
+    ['OTHER', 'הסיבה לא ידועה'],
+  ] as const)('the device restarted because of %s', async (reason, expected) => {
+    expect(await show({ kind: 'restarted', id: 904, at: home('09:12'), reason })).toEqual([
+      'בקר ההשקיה הופעל מחדש',
+      'ב-09:12',
+      expected,
+    ]);
+  });
+
+  it('gets its line when it is saved, a few seconds after the banner', async () => {
+    getHistory.mockResolvedValue(page(null, today(run('06:00', '06:10'))));
+    await open();
+    await receive();
+    await receive({ online: false });
+    expect(rows()).toHaveLength(1);
+    expect(screen.getByText(NO_CONTACT)).toBeTruthy(); // The banner.
+    getHistory.mockResolvedValue(
+      page(null, today({ ...offline, until: null }, run('06:00', '06:10'))),
+    );
+    await settle(5_000);
+    await historyChanged();
+    expect(rows()[0]?.[0]).toBe(NO_CONTACT);
+  });
+});
+
+describe('short drops', () => {
+  const withDrops = (...byHour: { hour: number; count: number }[]): HistoryDay => ({
+    ...today(),
+    shortDrops: { count: byHour.reduce((sum, { count }) => sum + count, 0), byHour },
+  });
+
+  it('are counted, and shown per hour when asked', async () => {
+    getHistory.mockResolvedValue(
+      page(null, withDrops({ hour: 3, count: 8 }, { hour: 4, count: 14 }, { hour: 23, count: 1 })),
+    );
+    await open();
+    const row = screen.getByRole('listitem');
+    expect(row.textContent).toContain('23 ניתוקים קצרים של בקר ההשקיה');
+    expect(row.textContent).toContain('כל אחד פחות מ-5 דקות');
+    expect(row.textContent).not.toContain('03:00');
+
+    await click(strings.showByHour);
+    expect(row.textContent).toContain('03:00 עד 04:008 ניתוקים');
+    expect(row.textContent).toContain('04:00 עד 05:0014 ניתוקים');
+    expect(row.textContent).toContain('23:00 עד 00:00ניתוק אחד');
+
+    await historyChanged(); // Stays open.
+    expect(screen.getByRole('button', { name: strings.hideHours })).toBeTruthy();
+    await click(strings.hideHours);
+    expect(row.textContent).not.toContain('03:00');
+  });
+
+  it('can be only one', async () => {
+    getHistory.mockResolvedValue(page(null, withDrops({ hour: 3, count: 1 })));
+    await open();
+    const { textContent } = screen.getByRole('listitem');
+    expect(textContent).toContain('ניתוק קצר אחד של בקר ההשקיה');
+    expect(textContent).not.toContain('כל אחד');
+  });
+});
+
+describe('the filter by tap', () => {
+  const restarted = { kind: 'restarted', id: 905, at: home('08:00'), reason: 'OTHER' } as const;
+  const DROPS = { count: 2, byHour: [{ hour: 3, count: 2 }] };
+  const filter = () => screen.getByRole('combobox', { name: strings.tap });
+
+  async function choose(name: string): Promise<void> {
+    fireEvent.mouseDown(filter());
+    fireEvent.click(screen.getByRole('option', { name }));
+    await settle(1_000); // The menu closes with an animation.
+  }
+
+  beforeEach(async () => {
+    getHistory.mockResolvedValue(
+      page(
+        '2026-12-20',
+        {
+          ...today(run('07:00', '07:10', { tapId: 2 }), restarted, run('06:00', '06:10')),
+          shortDrops: DROPS,
+        },
+        { ...day('2026-12-30', { ...restarted, id: 906 }), shortDrops: DROPS },
+        day('2026-12-29', run('2026-12-29T06:00', '2026-12-29T06:10')),
+      ),
+    );
+    await open();
+    await receiveOpen(false);
+  });
+
+  it('shows all taps at first, also days without any', () => {
+    expect(filter().textContent).toBe('כל הברזים');
+    expect(dayNames()).toEqual(['היום', 'אתמול', 'יום שלישי 29.12']);
+  });
+
+  it('keeps the days of one tap, with restarts but without short drops', async () => {
+    await choose('Roses');
+    expect(dayNames()).toEqual(['היום']);
+    expect(rows().map(([title]) => title)).toEqual(['Roses', 'בקר ההשקיה הופעל מחדש']);
+    expect(screen.getByRole('button', { name: strings.showOlder })).toBeTruthy();
+    await choose(strings.allTaps);
+    expect(dayNames()).toHaveLength(3);
+  });
+
+  it('stays when older days are loaded, and when the history changes', async () => {
+    await choose('Roses');
+    const older = run('2026-12-15T06:00', '2026-12-15T06:10', { tapId: 2 });
+    getHistory.mockResolvedValue(page(null, day('2026-12-15', older)));
+    await click(strings.showOlder);
+    expect(dayNames()).toEqual(['היום', 'יום שלישי 15.12']);
+    await historyChanged();
+    expect(filter().textContent).toBe('Roses');
+  });
+
+  it('says when there is nothing for the tap, and can show older days', async () => {
+    getHistory.mockResolvedValue(page('2026-12-20', today(restarted, run('06:00', '06:10'))));
+    await historyChanged();
+    await choose('Roses');
+    expect(screen.getByText('אין מה להציג לברז הזה בימים האלה')).toBeTruthy();
+    expect(dayNames()).toEqual([]);
+    expect(screen.getByRole('button', { name: strings.showOlder })).toBeTruthy();
   });
 });

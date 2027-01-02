@@ -27,18 +27,28 @@ function ofTap(tapId: TapId | null) {
 
 /** The event log: rows are only added, never changed or deleted. */
 export class EventRepository {
+  private readonly listeners: (() => void)[] = [];
+
   constructor(private readonly db: Database) {}
 
   /**
    * Throws if the event is a second `opened` or `skipped` for the same
-   * schedule occurrence (unique index, DESIGN.md §6).
+   * schedule occurrence (unique index, DESIGN.md §6). The listeners are only called once the
+   * event is in the database.
    */
   add(event: NewEvent, at: Date): Event {
-    return this.db
+    const added = this.db
       .insert(events)
       .values({ ...event, at: at.toISOString() })
       .returning()
       .get();
+    for (const listener of this.listeners) listener();
+    return added;
+  }
+
+  /** Called after every event that is saved through this repository. */
+  onAdded(listener: () => void): void {
+    this.listeners.push(listener);
   }
 
   /** The whole log, oldest first: by id, so a clock correction cannot change the order. */

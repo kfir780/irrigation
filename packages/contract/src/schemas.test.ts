@@ -406,6 +406,7 @@ describe('SSE payloads', () => {
     expect(SSE_EVENTS).toEqual({
       state: 'state',
       commandRejected: 'command-rejected',
+      historyChanged: 'history-changed',
       ping: 'ping',
     });
   });

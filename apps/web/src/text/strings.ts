@@ -3,6 +3,7 @@ import type {
   Day,
   ErrorCode,
   RejectionReason,
+  ResetReason,
   SkipReason,
   TapSource,
 } from '@irrigation/contract';
@@ -89,8 +90,40 @@ const pastRejections: Record<RejectionReason, string> = {
   UNKNOWN_TAP: 'הבקר לא מכיר את הברז הזה',
 };
 
+/** In the history: why the ESP32 restarted. Only the first two are about its power. */
+const restartReasons: Record<ResetReason, string> = {
+  POWER_ON: 'כנראה החשמל לבקר נותק וחזר', // Its reset button reports the same.
+  BROWNOUT: 'החשמל שהגיע לבקר היה חלש מדי',
+  WATCHDOG: 'הבקר נתקע והופעל מחדש אוטומטית',
+  SOFTWARE: 'הבקר הפעיל את עצמו מחדש',
+  OTHER: 'הסיבה לא ידועה',
+};
+
 function formatMinutes(minutes: number): string {
   return minutes === 1 ? 'דקה אחת' : `${String(minutes)} דקות`;
+}
+
+function formatHours(hours: number): string {
+  if (hours === 1) return 'שעה';
+  return hours === 2 ? 'שעתיים' : `${String(hours)} שעות`;
+}
+
+function formatDays(days: number): string {
+  if (days === 1) return 'יום';
+  return days === 2 ? 'יומיים' : `${String(days)} ימים`;
+}
+
+/** The two largest units: days and hours, or hours and minutes. */
+function formatLongDuration(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  const parts =
+    days > 0
+      ? [formatDays(days), hours % 24 > 0 && formatHours(hours % 24)]
+      : [hours > 0 && formatHours(hours), minutes % 60 > 0 && formatMinutes(minutes % 60)];
+  return parts
+    .filter((part) => part !== false)
+    .reduce((first, second) => `${first} ו${/^\d/.test(second) ? '-' : ''}${second}`);
 }
 
 /** All text the user sees, in Hebrew. Button texts are verbs. */
@@ -192,13 +225,14 @@ export const strings = {
   showOlder: 'להציג ימים קודמים',
   historyNotLoaded: 'לא ניתן לטעון את ההיסטוריה',
   noHistory: 'אין עדיין היסטוריה',
-  noRunsInTheseDays: 'לא היו השקיות בימים האלה',
   noOlderDays: 'אין ימים קודמים',
   /** If the tap's name is not known. */
   tapNumber: (id: number): string => `ברז ${String(id)}`,
   /** Times are HH:mm. */
-  run: (from: string, to: string, minutes: number, nextDay: boolean): string =>
-    `${from} עד ${to}${nextDay ? ' למחרת' : ''} (${formatMinutes(minutes)})`,
+  nextDay: (time: string): string => `${time} למחרת`,
+  /** `to` can also have a day. */
+  run: (from: string, to: string, minutes: number): string =>
+    `${from} עד ${to} (${formatMinutes(minutes)})`,
   shortRun: (from: string): string => `${from} (פחות מדקה)`,
   stillOpen: (from: string): string => `נפתח ב-${from}, עדיין פתוח`,
   /** There is no contact with the ESP32 now. */
@@ -219,6 +253,33 @@ export const strings = {
   commandRejected: (time: string): string => `${time}, בקר ההשקיה לא ביצע את הפקודה`,
   requestedBy,
   pastRejections,
+
+  noContact: deviceOffline,
+  hadNoContact: 'לא היה קשר עם בקר ההשקיה',
+  /** `to` can also have a day. */
+  outage: (from: string, to: string, minutes: number): string =>
+    `${from} עד ${to} (${formatLongDuration(minutes)})`,
+  outageStillOn: (from: string): string => `מ-${from}, הקשר עוד לא חזר`,
+  /** There is no contact with the server now. */
+  outageMaybeOver: (from: string): string => `מ-${from}, לא ידוע אם הקשר חזר`,
+  /** The exact end is not known. `to` is a time, or a day and a time. */
+  outageOverBy: (from: string, to: string): string =>
+    `מ-${from}, הקשר חזר ב${/^\d/.test(to) ? '-' : ''}${to} או לפני כן`,
+  restarted: 'בקר ההשקיה הופעל מחדש',
+  restartedAt: (time: string): string => `ב-${time}`,
+  restartReasons,
+  /** Shorter than 5 minutes (SHORT_DROP_MAX_SEC). */
+  shortDrops: (count: number): string =>
+    count === 1 ? 'ניתוק קצר אחד של בקר ההשקיה' : `${String(count)} ניתוקים קצרים של בקר ההשקיה`,
+  shortDropsLength: (count: number, minutes: number): string =>
+    `${count === 1 ? 'פחות' : 'כל אחד פחות'} מ-${formatMinutes(minutes)}`,
+  showByHour: 'להציג לפי שעות',
+  hideHours: 'להסתיר שעות',
+  hourRange: (from: string, to: string): string => `${from} עד ${to}`,
+  drops: (count: number): string => (count === 1 ? 'ניתוק אחד' : `${String(count)} ניתוקים`),
+
+  allTaps: 'כל הברזים',
+  nothingForTap: 'אין מה להציג לברז הזה בימים האלה',
 
   connecting: 'מתחבר…',
   reconnecting: 'החיבור התנתק, מתחבר מחדש…',

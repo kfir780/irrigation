@@ -1,5 +1,6 @@
 import {
   commandAcceptedSchema,
+  historySchema,
   SSE_EVENTS,
   sseCommandRejectedSchema,
   sseStateSchema,
@@ -76,8 +77,11 @@ class Browser {
     return this.blocks.map((block) => (block.kind === 'ping' ? 'ping' : block.event));
   }
 
+  /** Without `history-changed`, which has its own tests. */
   events() {
-    return this.blocks.flatMap((block) => (block.kind === 'event' ? [block] : []));
+    return this.blocks.flatMap((block) =>
+      block.kind === 'event' && block.event !== SSE_EVENTS.historyChanged ? [block] : [],
+    );
   }
 
   states(): readonly SseState[] {
@@ -326,6 +330,44 @@ it('says which tap a rejected command was for', async ({ t }) => {
         data: { commandId: sentId, tapId: 2, reason: 'SYSTEM_INACTIVE' },
       },
     ]);
+  });
+});
+
+describe('history-changed', () => {
+  const count = (browser: Browser) =>
+    browser.kinds().filter((kind) => kind === SSE_EVENTS.historyChanged).length;
+
+  it('is sent to every browser once something is saved', async ({ t }) => {
+    t.reportTap1();
+    const browsers = [await t.connected(), await t.connected()];
+    t.reportTap1(60);
+    for (const browser of browsers) {
+      await until(() => {
+        expect(count(browser)).toBe(1);
+      });
+    }
+    const history = await t.api.app.inject('/history');
+    expect(historySchema.parse(history.json()).days[0]?.items[0]).toMatchObject({ kind: 'run' });
+  });
+
+  it('is not sent for a report that changes nothing', async ({ t }) => {
+    t.reportTap1(60);
+    const browser = await t.connected();
+    t.reportTap1(50);
+    await t.sendMarker(browser);
+    expect(count(browser)).toBe(0);
+  });
+
+  it('is sent once for everything that is saved together', async ({ t }) => {
+    t.reportTap1();
+    const browser = await t.connected();
+    const taps = [1, 2, 3, 4].map((tapId) => ({ tapId, open: true, remainingSec: 60 }));
+    t.api.transport.receive(TOPICS.state, { ...BOOT, active: true, taps });
+    await t.sendMarker(browser);
+    expect(
+      new EventRepository(t.api.db).list().filter(({ type }) => type === 'opened'),
+    ).toHaveLength(4);
+    expect(count(browser)).toBe(1);
   });
 });
 

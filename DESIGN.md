@@ -70,7 +70,8 @@ Wiring from the house to the valves already exists.
 - Three screens:
   - **Main page:** the system switch in the header (turning off asks first), and a card per tap: name and rename, state and end time, next run, water or stop, link to its schedules.
   - **A tap's page:** its schedules: create, edit, enable or disable, delete.
-  - **History** (icon in the header, next to the system switch): what happened on each day, newest first: when each tap was open and why it opened and closed, and which scheduled runs did not happen and why. Older days are loaded with a button. Shows the taps' current names.
+  - **History** (icon in the header, next to the system switch): what happened on each day, newest first: when each tap was open and why it opened and closed, and which scheduled runs did not happen and why. Also when there was no contact with the ESP32 (never "the ESP32 is broken": a problem on the Pi's side looks the same), its restarts, and the number of short drops, per hour when opened. Older days are loaded with a button. Shows the taps' current names.
+    - **Filter by tap:** only the days on which that tap has something. Offline periods and restarts stay on those days, since they often explain why it did not run; short drops are hidden. Back to all taps when the screen is left.
 - How the app gets its data and sends commands: §5, Web app client.
 
 ## 3. Architecture
@@ -243,6 +244,7 @@ The backend saves in `events` (§6) when the ESP32 goes offline, comes back and 
 - A `state` event is also sent when a tap is renamed, when the clock gets synced, and on every report from the ESP32, even if nothing changed.
 - Until the ESP32 has reported its state, `taps` is empty (whether they are open is unknown) and `active` is the saved mode from the `system` row.
 - `event: command-rejected`: `{ commandId, tapId?, reason }`, so the UI can show why a command failed.
+- `event: history-changed`, `data: {}`: something was added to `events` (§6), so the history has a new answer. Sent only after it is in the DB, never if saving failed, and once for everything that is saved together (e.g. a week of skipped runs).
 - `event: ping`, `data: {}`: sent on every stream every 30 s (`SSE_PING_INTERVAL_SEC` in `packages/contract`). It is an event and not a comment, because browsers do not show comments to the page, and it has data because they drop events without it.
 - **Dead connection:** the UI reconnects after 75 s without any event (`SSE_SILENCE_TIMEOUT_SEC`: 2 missed pings plus 15 s). Every event counts, not only pings.
 - The UI never changes tap state on click; it only shows what the ESP32 reported (it may show "Opening..." in between).
@@ -259,7 +261,8 @@ The backend saves in `events` (§6) when the ESP32 goes offline, comes back and 
   - Both lists are loaded again when the user returns to the app and when SSE reconnects. Schedules also when a tap opens or closes, when the clock gets synced, and when a next run starts.
   - An edit is sent once, and the list then takes the backend's answer, without loading again. After a failed edit the list is loaded again, since the edit may still have arrived.
   - Nothing waits for internet: the backend is on the home network.
-- **The history** is also loaded with TanStack Query, from the newest page each time its screen is opened. It is loaded again when a tap opens or closes, when SSE reconnects and when the user returns to the app: always back to the oldest day on screen, so the older days and the scroll position stay.
+- **The history** is also loaded with TanStack Query, from the newest page each time its screen is opened. It is loaded again on `history-changed`, and when SSE reconnects or the user returns to the app, since that message may have been missed: always back to the oldest day on screen, so the older days and the scroll position stay. Changes that come while it loads cause one more load at the end, not one each. No other screen reacts to `history-changed`.
+- **An offline period reaches the history about 5 seconds after the banner**, since the backend waits before it saves it (§4). While it lasts, a short drop has its own line too; once it ends within 5 minutes, it is only counted.
 
 ## 6. Data model (SQLite)
 
@@ -431,5 +434,4 @@ irrigation/
 - ~~Check whether the relay board is active-low, and how it is powered relative to the ESP32.~~ **Verified on the bench:** a generic 8-channel optocoupler module (SRD-05VDC-SL-C relays, PC817, JD-VCC jumper fitted), powered from the ESP32's VIN. It is active-low (IN at GND turns the relay on); 3.3V on IN keeps it fully off, and a floating IN is off, so a dead ESP32 means relays off. The firmware's off level and push-pull drive match (`firmware/include/pins.h`). **Power for the install:** a good 5V 2A USB charger into the ESP32, with the relay board on its VIN, through a short, thick cable. That is enough when watering one tap at a time: 2 relays on (the tap plus main, about 150 mA) plus the ESP32. The software does not limit how many taps are open (§2); see `firmware/README.md` before opening many together.
 - Final max schedule duration.
 - **RTC module (not in version 1):** after a power cut without internet, schedules wait until the internet is back (§7). An RTC module (e.g. DS3231) would fix that, but the backend would also have to accept it as a sign: `/sys/class/rtc/rtc0/hctosys` is 1 if the RTC set the clock at boot.
-- v2: in the history screen, also offline periods, restarts and a filter by tap.
 - v2: PWA install, remote access via VPN, OTA firmware updates, syncing schedules to the ESP32 so it can water without the Pi.
