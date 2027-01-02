@@ -123,6 +123,73 @@ const history = () =>
       [tapId, type, source, occurrenceDate, reason].filter((part) => part !== null).join(' '),
     );
 
+/** When the skipped runs should have started, without the rows of addSchedule. */
+const skippedStarts = () =>
+  new EventRepository(api.db)
+    .list()
+    .filter(({ type, source }) => type === 'skipped' && source !== 'system')
+    .map(({ scheduledAt }) => scheduledAt);
+
+describe('the planned start of a skipped run', () => {
+  const START = '2026-12-10T04:00:00.000Z'; // 06:00 at home.
+
+  it('is saved when the system is inactive', () => {
+    addSchedule();
+    api.system.setActive(false);
+    tickAt('06:00:10');
+    expect(skippedStarts()).toEqual([START]);
+  });
+
+  it('is saved when the device was offline for the whole window', () => {
+    addSchedule();
+    tickAt('06:00:00');
+    tickAt('06:20:15');
+    expect(skippedStarts()).toEqual([START]);
+  });
+
+  it('is saved when the device restarts before it confirms the open', () => {
+    addSchedule();
+    connectDevice();
+    tickAt('06:00:00');
+    goTo('06:00:10');
+    report({}, { boot: { bootId: '00000002', uptimeSec: 3, resetReason: 'BROWNOUT' } });
+    tickAt('06:00:45');
+    expect(history()).toEqual(['1 skipped boot 2026-12-10 BROWNOUT']);
+    expect(skippedStarts()).toEqual([START]);
+  });
+
+  it('is the time of the run, not of the log, when the backend was down for days', () => {
+    addSchedule();
+    tickAt('2026-12-12T12:00:00+02:00');
+    expect(skippedStarts()).toEqual([
+      START,
+      '2026-12-11T04:00:00.000Z',
+      '2026-12-12T04:00:00.000Z',
+    ]);
+  });
+
+  it('keeps the old time after the schedule is moved', () => {
+    const { id } = addSchedule();
+    tickAt('06:20:15');
+    schedules.update(1, id, { startTime: '09:00' }, now);
+    expect(skippedStarts()).toEqual([START]);
+  });
+
+  it('is not set on other events', () => {
+    addSchedule();
+    connectDevice();
+    tickAt('06:00:00');
+    report({ 1: 1200 });
+    goTo('06:20:00');
+    report();
+    const others = new EventRepository(api.db).list().filter(({ type }) => type !== 'skipped');
+    expect(others.map(({ type, scheduledAt }) => [type, scheduledAt])).toEqual([
+      ['opened', null],
+      ['closed', null],
+    ]);
+  });
+});
+
 describe('a normal run', () => {
   beforeEach(() => {
     addSchedule();

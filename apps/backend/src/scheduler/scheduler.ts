@@ -65,10 +65,12 @@ export class Scheduler implements DeviceListener {
   private skip(
     { tapId }: Schedule,
     run: ScheduleRun,
+    start: Date,
     cause: Pick<NewEvent, 'source' | 'reason'>,
     now: Date,
   ): void {
-    this.events.add({ tapId, type: 'skipped', ...run, ...cause }, now);
+    const scheduledAt = start.toISOString();
+    this.events.add({ tapId, type: 'skipped', ...run, ...cause, scheduledAt }, now);
     this.waiting.delete(runKey(run));
     this.log.info({ tapId, ...run, ...cause }, 'schedule skipped');
   }
@@ -96,10 +98,16 @@ export class Scheduler implements DeviceListener {
     this.log.info({ tapId, ...run, commandId }, 'schedule open sent');
   }
 
-  private handleCurrent(schedule: Schedule, run: ScheduleRun, end: Date, now: Date): void {
+  private handleCurrent(
+    schedule: Schedule,
+    run: ScheduleRun,
+    { start, end }: Occurrence,
+    now: Date,
+  ): void {
     if (this.isUnanswered(schedule, run)) return;
     if (!this.system.isActive()) {
-      this.skip(schedule, run, { source: 'schedule', reason: SKIP_REASONS.inactive }, now);
+      const cause = { source: 'schedule', reason: SKIP_REASONS.inactive } as const;
+      this.skip(schedule, run, start, cause, now);
       return;
     }
 
@@ -110,17 +118,22 @@ export class Scheduler implements DeviceListener {
 
     // Opening the valve may be what restarted the device, so trying again could go on forever.
     if (sentToBoot !== undefined && sentToBoot !== boot.bootId) {
-      this.skip(schedule, run, { source: 'boot', reason: boot.resetReason }, now);
+      this.skip(schedule, run, start, { source: 'boot', reason: boot.resetReason }, now);
       return;
     }
     this.openUntil(schedule, run, end, boot, now);
   }
 
-  private handleMissed(schedule: Schedule, run: ScheduleRun, now: Date): void {
+  private handleMissed(
+    schedule: Schedule,
+    run: ScheduleRun,
+    { start }: Occurrence,
+    now: Date,
+  ): void {
     if (this.isUnanswered(schedule, run)) return; // Sent just before the end.
     const seen = this.waiting.has(runKey(run));
     const reason = seen ? SKIP_REASONS.offline : SKIP_REASONS.notRunning;
-    this.skip(schedule, run, { source: 'schedule', reason }, now);
+    this.skip(schedule, run, start, { source: 'schedule', reason }, now);
   }
 
   private handleSchedule(schedule: Schedule, attempted: ReadonlySet<string>, now: Date): void {
@@ -133,11 +146,11 @@ export class Scheduler implements DeviceListener {
 
     for (const occurrence of occurrencesEnded(schedule, now, LOOK_BACK_DAYS)) {
       const run = toDo(occurrence);
-      if (run) this.handleMissed(schedule, run, now);
+      if (run) this.handleMissed(schedule, run, occurrence, now);
     }
     const current = occurrenceAt(schedule, now);
     const run = current && toDo(current);
-    if (run) this.handleCurrent(schedule, run, current.end, now);
+    if (run) this.handleCurrent(schedule, run, current, now);
   }
 
   private handleSchedules(now: Date): void {
