@@ -6,6 +6,9 @@ import { COMMAND_TOPICS, DeviceMessages, OFFLINE, type Log } from './messages.js
 
 const TICK_MS = 200;
 
+/** Like the real ESP32 (DESIGN.md §4): a new connection takes over an old one that is still open. */
+export const CLIENT_ID = 'irrigation-esp32';
+
 /** Connects the device to the broker and keeps it running. Reconnects by itself. */
 export class DeviceConnection {
   private readonly client: MqttClient;
@@ -21,6 +24,7 @@ export class DeviceConnection {
   ) {
     this.client = connect(config.mqttUrl, {
       manualConnect: true, // Connects in start().
+      clientId: CLIENT_ID,
       username: config.mqttUsername,
       password: config.mqttPassword,
       // A clean session: the broker must not queue commands while the device is

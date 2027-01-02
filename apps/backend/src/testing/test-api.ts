@@ -47,9 +47,17 @@ export function buildTestApi(
   app.addHook('onClose', () => {
     gateway.stop();
     clockSync.stop();
+    connectionLog.stop();
     db.$client.close();
   });
-  const { scheduler } = registerApi(app, { db, clock, clockSync, clockJumps, mirror, gateway });
+  const { scheduler, connectionLog } = registerApi(app, {
+    db,
+    clock,
+    clockSync,
+    clockJumps,
+    mirror,
+    gateway,
+  });
   clockSync.start();
   gateway.start();
   return { app, db, transport, system, mirror, gateway, scheduler };

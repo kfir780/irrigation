@@ -42,6 +42,10 @@ export interface DeviceListener {
   stateReported?(): void;
   /** The device reported its state or status, or the broker was lost. */
   stateChanged?(): void;
+  /** Connected to the broker, also after every reconnect. The device was not heard yet. */
+  brokerConnected?(): void;
+  /** Called before the stateChanged() that the same loss causes. */
+  brokerLost?(): void;
   commandRejected?(rejected: RejectedCommand): void;
   /** The computer's clock jumped, so every end time from before is wrong. */
   clockJumped?(): void;
@@ -212,11 +216,13 @@ export class DeviceGateway {
         this.brokerConnected = true;
         this.sendActive();
         this.requestReport();
+        this.notify((listener) => listener.brokerConnected?.());
       },
       disconnected: () => {
         this.brokerConnected = false;
         this.liveness.stop();
         this.mirror.brokerLost();
+        this.notify((listener) => listener.brokerLost?.());
         this.notifyStateChanged();
       },
       message: (topic, text, retained) => {

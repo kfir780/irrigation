@@ -57,14 +57,15 @@ export class Backend {
       this.app.log,
     );
 
-    this.scheduler = registerApi(this.app, {
+    const { scheduler, connectionLog } = registerApi(this.app, {
       db,
       clock,
       clockSync: this.clockSync,
       clockJumps: this.clockJumps,
       mirror,
       gateway: this.gateway,
-    }).scheduler;
+    });
+    this.scheduler = scheduler;
     if (config.webDistDir !== undefined) {
       registerWebApp(this.app, config.webDistDir);
     }
@@ -76,6 +77,7 @@ export class Backend {
       this.clockSync.stop();
       this.clockJumps.stop();
       await transport.stop();
+      connectionLog.stop(); // No message can start its timers again now.
       db.$client.close();
     });
   }
