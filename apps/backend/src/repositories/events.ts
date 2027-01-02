@@ -1,11 +1,29 @@
 import type { ScheduleId, TapId } from '@irrigation/contract';
-import { and, desc, eq, gte, inArray, isNull } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  between,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  max,
+  min,
+  notInArray,
+} from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import { events } from '../db/schema.js';
 import type { ScheduleRun } from '../device/sent-commands.js';
 
 export type Event = typeof events.$inferSelect;
 export type NewEvent = Omit<typeof events.$inferInsert, 'id' | 'at'>;
+
+function ofTap(tapId: TapId | null) {
+  return tapId === null ? isNull(events.tapId) : eq(events.tapId, tapId);
+}
 
 /** The event log: rows are only added, never changed or deleted. */
 export class EventRepository {
@@ -26,6 +44,75 @@ export class EventRepository {
   /** The whole log, oldest first: by id, so a clock correction cannot change the order. */
   list(): Event[] {
     return this.db.select().from(events).orderBy(events.id).all();
+  }
+
+  /** The first and last saved event (by id) with a time in [from, to). */
+  findIdRange(from: Date, to: Date): { readonly first: number; readonly last: number } | undefined {
+    const range = this.db
+      .select({ first: min(events.id), last: max(events.id) })
+      .from(events)
+      .where(and(gte(events.at, from.toISOString()), lt(events.at, to.toISOString())))
+      .get();
+    if (!range || range.first === null || range.last === null) return undefined;
+    return { first: range.first, last: range.last };
+  }
+
+  /** In the order they were saved. */
+  listByIds(first: number, last: number): Event[] {
+    return this.db
+      .select()
+      .from(events)
+      .where(between(events.id, first, last))
+      .orderBy(asc(events.id))
+      .all();
+  }
+
+  /** The skipped runs that were logged in [from, to). */
+  listSkipped(from: Date, to: Date): Event[] {
+    return this.db
+      .select()
+      .from(events)
+      .where(
+        and(
+          eq(events.type, 'skipped'),
+          gte(events.at, from.toISOString()),
+          lt(events.at, to.toISOString()),
+        ),
+      )
+      .all();
+  }
+
+  /** The latest event before this time that is not just the end of something. */
+  findLastStartBefore(time: Date): Event | undefined {
+    return this.db
+      .select()
+      .from(events)
+      .where(and(lt(events.at, time.toISOString()), notInArray(events.type, ['closed', 'online'])))
+      .orderBy(desc(events.at), desc(events.id))
+      .limit(1)
+      .get();
+  }
+
+  /** The last event of these types saved before this one. `tapId` null: about the device itself. */
+  findPrevious(tapId: TapId | null, types: Event['type'][], beforeId: number): Event | undefined {
+    return this.db
+      .select()
+      .from(events)
+      .where(and(ofTap(tapId), inArray(events.type, types), lt(events.id, beforeId)))
+      .orderBy(desc(events.id))
+      .limit(1)
+      .get();
+  }
+
+  /** The first event of this type saved after this one. `tapId` null: about the device itself. */
+  findNext(tapId: TapId | null, type: Event['type'], afterId: number): Event | undefined {
+    return this.db
+      .select()
+      .from(events)
+      .where(and(ofTap(tapId), eq(events.type, type), gt(events.id, afterId)))
+      .orderBy(asc(events.id))
+      .limit(1)
+      .get();
   }
 
   /**

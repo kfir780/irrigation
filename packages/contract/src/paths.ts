@@ -13,6 +13,7 @@ export const SCHEDULES_URL = '/schedules';
 export const SYSTEM_URL = '/system';
 export const EVENTS_URL = '/events';
 export const HEALTH_URL = '/health';
+export const HISTORY_URL = '/history';
 
 // The same routes with real ids, for clients. Built from the routes, so the two cannot differ.
 

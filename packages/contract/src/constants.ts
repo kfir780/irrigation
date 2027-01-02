@@ -53,6 +53,12 @@ export const SSE_PING_INTERVAL_SEC = 30;
  */
 export const SSE_SILENCE_TIMEOUT_SEC = 2 * SSE_PING_INTERVAL_SEC + 15;
 
+/** GET /history returns at most this many days at a time (DESIGN.md §5). */
+export const HISTORY_PAGE_DAYS = 7;
+
+/** The history only counts offline periods shorter than this, and shows longer ones by themselves. */
+export const SHORT_DROP_MAX_SEC = 5 * SECONDS_PER_MINUTE;
+
 export interface TopicSpec {
   readonly topic: string;
   readonly qos: 0 | 1 | 2;

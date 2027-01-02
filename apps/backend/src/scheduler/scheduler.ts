@@ -1,4 +1,4 @@
-import type { BootId, Schedule } from '@irrigation/contract';
+import { SKIP_REASONS, type BootId, type Schedule } from '@irrigation/contract';
 import type { FastifyBaseLogger } from 'fastify';
 import type { ClockJumps } from '../clock-jumps.js';
 import type { ClockSync } from '../clock-sync.js';
@@ -20,15 +20,6 @@ import {
 export const TICK_INTERVAL_MS = 15_000;
 /** How far back a missed run is still logged, e.g. after the Pi was off for a while. */
 export const LOOK_BACK_DAYS = 7;
-
-/** Why a schedule did not run. After a device restart, the reason is its resetReason. */
-export const SKIP_REASONS = {
-  inactive: 'INACTIVE',
-  /** The backend was running, but could not get the tap opened. */
-  offline: 'OFFLINE',
-  /** The backend was not running, or was waiting for its clock. */
-  notRunning: 'NOT_RUNNING',
-} as const;
 
 /**
  * Opens the taps at their scheduled times (DESIGN.md §7). It only sends the open: the event
@@ -106,7 +97,7 @@ export class Scheduler implements DeviceListener {
   ): void {
     if (this.isUnanswered(schedule, run)) return;
     if (!this.system.isActive()) {
-      const cause = { source: 'schedule', reason: SKIP_REASONS.inactive } as const;
+      const cause = { source: 'schedule', reason: SKIP_REASONS.INACTIVE } as const;
       this.skip(schedule, run, start, cause, now);
       return;
     }
@@ -132,7 +123,7 @@ export class Scheduler implements DeviceListener {
   ): void {
     if (this.isUnanswered(schedule, run)) return; // Sent just before the end.
     const seen = this.waiting.has(runKey(run));
-    const reason = seen ? SKIP_REASONS.offline : SKIP_REASONS.notRunning;
+    const reason = seen ? SKIP_REASONS.OFFLINE : SKIP_REASONS.NOT_RUNNING;
     this.skip(schedule, run, start, { source: 'schedule', reason }, now);
   }
 
