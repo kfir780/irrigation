@@ -50,6 +50,9 @@ export function registerApi(
 
   const opener = new TapOpener(events, mirror, gateway, clockJumps);
   const live = new LiveUpdates(taps, system, events, mirror, clockSync, clockJumps);
+  events.onAdded(() => {
+    live.historyChanged();
+  });
   const connectionLog = new ConnectionLog(events, mirror, clockSync, clock, app.log);
   gateway.addListener(connectionLog);
   gateway.addListener(new EventLog(taps, events, mirror, gateway.sent, clock));

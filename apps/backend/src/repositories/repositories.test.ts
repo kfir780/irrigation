@@ -197,6 +197,18 @@ describe('event repository', () => {
     expect(events.findHandled(5, '2026-12-09')).toEqual(first);
   });
 
+  it('tells its listeners only after an event is in the database, and never if that failed', () => {
+    const events = new EventRepository(db);
+    const saved: number[] = [];
+    events.onAdded(() => saved.push(new EventRepository(db).list().length));
+    events.add({ ...run, type: 'opened' }, T1);
+    expect(saved).toEqual([1]);
+    expect(() => events.add({ ...run, type: 'skipped' }, T2)).toThrow();
+    expect(saved).toEqual([1]);
+    events.add(manual, T2);
+    expect(saved).toEqual([1, 2]);
+  });
+
   it('finds the last opened event of a tap, ignoring other types and taps', () => {
     const events = new EventRepository(db);
     expect(events.findLastOpened(1)).toBeUndefined();

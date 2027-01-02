@@ -2,6 +2,7 @@ import {
   SSE_EVENTS,
   tapSourceSchema,
   type SseCommandRejected,
+  type SseHistoryChanged,
   type SseState,
   type SseTapState,
 } from '@irrigation/contract';
@@ -15,13 +16,15 @@ import type { TapRepository } from '../repositories/taps.js';
 
 export type LiveEvent =
   | { readonly event: typeof SSE_EVENTS.state; readonly data: SseState }
-  | { readonly event: typeof SSE_EVENTS.commandRejected; readonly data: SseCommandRejected };
+  | { readonly event: typeof SSE_EVENTS.commandRejected; readonly data: SseCommandRejected }
+  | { readonly event: typeof SSE_EVENTS.historyChanged; readonly data: SseHistoryChanged };
 
 export type LiveSubscriber = (event: LiveEvent) => void;
 
 /** Tells every connected browser what the device reports (DESIGN.md §5, SSE). */
 export class LiveUpdates implements DeviceListener {
   private readonly subscribers = new Set<LiveSubscriber>();
+  private historyChangeIsWaiting = false;
 
   constructor(
     private readonly taps: TapRepository,
@@ -71,6 +74,19 @@ export class LiveUpdates implements DeviceListener {
 
   stateChanged(): void {
     if (this.subscribers.size > 0) this.send(this.currentState());
+  }
+
+  /**
+   * Call it after an event was saved. Many can be saved at once, e.g. a week of skipped runs, so
+   * this sends one message when the code that saves them is done.
+   */
+  historyChanged(): void {
+    if (this.historyChangeIsWaiting) return;
+    this.historyChangeIsWaiting = true;
+    queueMicrotask(() => {
+      this.historyChangeIsWaiting = false;
+      this.send({ event: SSE_EVENTS.historyChanged, data: {} });
+    });
   }
 
   commandRejected({ commandId, tapId, reason }: RejectedCommand): void {
