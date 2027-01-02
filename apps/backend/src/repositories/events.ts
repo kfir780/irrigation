@@ -1,5 +1,5 @@
 import type { ScheduleId, TapId } from '@irrigation/contract';
-import { and, desc, eq, gte, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import { events } from '../db/schema.js';
 import type { ScheduleRun } from '../device/sent-commands.js';
@@ -64,6 +64,27 @@ export class EventRepository {
       .flatMap(({ scheduleId, occurrenceDate }) =>
         scheduleId === null || occurrenceDate === null ? [] : [{ scheduleId, occurrenceDate }],
       );
+  }
+
+  /** The latest event about the device itself. Without a tap, so that the index finds it fast. */
+  private findLastOfDevice(types: Event['type'][]): Event | undefined {
+    return this.db
+      .select()
+      .from(events)
+      .where(and(isNull(events.tapId), inArray(events.type, types)))
+      .orderBy(desc(events.id))
+      .limit(1)
+      .get();
+  }
+
+  /** Whether the device is offline, according to the log. */
+  findLastConnection(): Event | undefined {
+    return this.findLastOfDevice(['offline', 'online']);
+  }
+
+  /** Has the bootId of the device's last known boot. */
+  findLastRestart(): Event | undefined {
+    return this.findLastOfDevice(['restarted']);
   }
 
   /** The tap's latest `opened` or `closed` event: whether it is open, according to the log. */

@@ -39,8 +39,17 @@ export const system = sqliteTable(
   (table) => [check('system_single_row', sql`${table.id} = 1`)],
 );
 
-export const EVENT_TYPES = ['opened', 'closed', 'skipped', 'rejected'] as const;
-export const EVENT_SOURCES = ['schedule', 'manual', 'timeout', 'system', 'boot'] as const;
+/** The last three are about the ESP32 itself: source `device`, no tap. */
+export const EVENT_TYPES = [
+  'opened',
+  'closed',
+  'skipped',
+  'rejected',
+  'offline',
+  'online',
+  'restarted',
+] as const;
+export const EVENT_SOURCES = ['schedule', 'manual', 'timeout', 'system', 'boot', 'device'] as const;
 
 export const events = sqliteTable(
   'events',
@@ -54,7 +63,7 @@ export const events = sqliteTable(
     /** Local date (YYYY-MM-DD) on which the occurrence starts. */
     occurrenceDate: text('occurrence_date'),
     reason: text('reason'),
-    /** On `opened`: the device's bootId. Another one later means that it restarted. */
+    /** On `opened`, `online` and `restarted`: the device's bootId. Another one later means that it restarted. */
     bootId: text('boot_id'),
     /** The command that caused the event, if any (DESIGN.md §6). */
     commandId: text('command_id'),

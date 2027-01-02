@@ -8,17 +8,20 @@ import {
   EVENTS_URL,
   REJECTION_REASONS,
   SYSTEM_URL,
+  TOPICS,
   tapClosePath,
   tapOpenPath,
   type SseState,
 } from '@irrigation/contract';
-import { DeviceConnection, SimulatedDevice } from '@irrigation/simulator/testing';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CLIENT_ID, DeviceConnection, SimulatedDevice } from '@irrigation/simulator/testing';
+import { connectAsync } from 'mqtt';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Backend } from './backend.js';
-import { systemClock } from './clock.js';
+import { systemClock, type Clock } from './clock.js';
 import type { Config } from './config.js';
 import { openDatabase } from './db/database.js';
 import { EventRepository } from './repositories/events.js';
+import { OFFLINE_HOLD_MS } from './services/connection-log.js';
 import { TestBroker } from './testing/broker.js';
 import { SseClient } from './testing/sse-client.js';
 
@@ -57,7 +60,7 @@ afterEach(async () => {
 });
 
 /** Listens and opens the SSE stream before connecting to the broker, so no event is missed. */
-async function startBackend(): Promise<RunningBackend> {
+async function startBackend(clock: Clock = systemClock): Promise<RunningBackend> {
   const config: Config = {
     port: 0,
     host: '127.0.0.1',
@@ -69,7 +72,7 @@ async function startBackend(): Promise<RunningBackend> {
     clockSyncFile: undefined,
     webDistDir: undefined,
   };
-  const backend = new Backend(config, systemClock);
+  const backend = new Backend(config, clock);
   const url = await backend.app.listen({ host: config.host, port: config.port });
   const live = await SseClient.open(`${url}${EVENTS_URL}`);
   backend.start();
@@ -84,11 +87,9 @@ async function stopBackend(running: RunningBackend): Promise<void> {
   await running.backend.app.close();
 }
 
-/** A freshly flashed device: inactive until the backend's retained cmd/active arrives. */
-function startDevice(maxDurationSec?: number): RunningDevice {
-  const millis = () => performance.now();
-  const newBootId = () => randomBytes(4).toString('hex');
-  const device = new SimulatedDevice(TAP_IDS, millis, newBootId, false, 'POWER_ON', maxDurationSec);
+const millis = () => performance.now();
+
+function startDeviceConnection(device: SimulatedDevice): RunningDevice {
   const config = {
     mqttUrl: broker.url,
     mqttUsername: broker.username,
@@ -100,6 +101,14 @@ function startDevice(maxDurationSec?: number): RunningDevice {
   const running = { device, connection };
   devices.push(running);
   return running;
+}
+
+/** A freshly flashed device: inactive until the backend's retained cmd/active arrives. */
+function startDevice(maxDurationSec?: number): RunningDevice {
+  const newBootId = () => randomBytes(4).toString('hex');
+  return startDeviceConnection(
+    new SimulatedDevice(TAP_IDS, millis, newBootId, false, 'POWER_ON', maxDurationSec),
+  );
 }
 
 async function crashDevice(running: RunningDevice): Promise<void> {
@@ -283,4 +292,138 @@ it('after a backend restart, the open tap has no end time until the device repor
   expect(unknown).toBeGreaterThanOrEqual(0);
   expect(unknown).toBeLessThan(known);
   expect(tap(second.live.latest, 1)).toMatchObject({ open: true, source: 'manual' });
+});
+
+describe('the history of the connection', () => {
+  /** The saved events about the device itself, e.g. "offline CONNECTION_LOST". */
+  function connectionEvents(): string[] {
+    const db = openDatabase(join(dataDir, DB_FILE));
+    try {
+      return new EventRepository(db)
+        .list()
+        .filter(({ source }) => source === 'device')
+        .map(({ type, reason }) => [type, reason].filter(Boolean).join(' '));
+    } finally {
+      db.$client.close();
+    }
+  }
+
+  async function untilOnline({ live }: RunningBackend): Promise<void> {
+    await vi.waitFor(() => {
+      expect(live.latest).toMatchObject({ online: true });
+      expect(live.latest?.taps).toHaveLength(TAP_IDS.length);
+      expect(connectionEvents()).toContain('restarted POWER_ON'); // So a fresh state arrived.
+    }, WAIT);
+  }
+
+  /** Longer than an `offline` waits, so that one that should not be there would be. */
+  const afterTheWait = () => new Promise((resolve) => setTimeout(resolve, OFFLINE_HOLD_MS + 1_000));
+
+  it('has the Last Will, and the return as a new boot', async () => {
+    const running = await startBackend();
+    const first = startDevice();
+    await untilOnline(running);
+
+    await crashDevice(first);
+    await vi.waitFor(() => {
+      expect(connectionEvents()).toEqual(['restarted POWER_ON', 'offline CONNECTION_LOST']);
+    }, WAIT);
+    startDevice();
+
+    await vi.waitFor(() => {
+      expect(connectionEvents()).toEqual([
+        'restarted POWER_ON',
+        'offline CONNECTION_LOST',
+        'restarted POWER_ON',
+        'online',
+      ]);
+    }, WAIT);
+  });
+
+  it('has a fast reconnect, which Mosquitto reports when the new connection takes over', async () => {
+    await startBackend();
+    const { username, password } = broker;
+    const json = (payload: object) => JSON.stringify(payload);
+    const device = new SimulatedDevice(TAP_IDS, millis, () => '0a1b2c3d');
+    // The old connection, still open for Mosquitto while the device already makes a new one.
+    const old = await connectAsync(broker.url, {
+      username,
+      password,
+      clientId: CLIENT_ID,
+      reconnectPeriod: 0,
+      will: {
+        topic: TOPICS.status.topic,
+        payload: Buffer.from(json({ online: false })),
+        qos: TOPICS.status.qos,
+        retain: TOPICS.status.retain,
+      },
+    });
+    old.on('error', () => undefined);
+    await old.publishAsync(TOPICS.state.topic, json(device.state()), { qos: 1, retain: true });
+    await old.publishAsync(TOPICS.status.topic, json({ online: true }), { qos: 1, retain: true });
+    // Until the backend has connected, these messages are only stored ones for it.
+    await vi.waitFor(async () => {
+      await old.publishAsync(TOPICS.state.topic, json(device.state()), { qos: 1, retain: true });
+      expect(connectionEvents()).toEqual(['restarted POWER_ON']);
+    }, WAIT);
+
+    startDeviceConnection(device);
+
+    await vi.waitFor(() => {
+      expect(connectionEvents()).toEqual([
+        'restarted POWER_ON',
+        'offline CONNECTION_LOST',
+        'online',
+      ]);
+    }, WAIT);
+    await old.endAsync(true);
+  });
+
+  it('has nothing after Mosquitto restarts, though it sends the Last Will while it stops', async () => {
+    const running = await startBackend();
+    startDevice();
+    await untilOnline(running);
+
+    await broker.restart();
+    await vi.waitFor(() => {
+      expect(running.live.latest?.online).toBe(false);
+    }, WAIT);
+    await vi.waitFor(() => {
+      expect(running.live.latest?.online).toBe(true);
+    }, WAIT);
+    await afterTheWait();
+
+    expect(connectionEvents()).toEqual(['restarted POWER_ON']);
+  });
+
+  it('has nothing after only the backend restarts', async () => {
+    const first = await startBackend();
+    startDevice();
+    await untilOnline(first);
+    await stopBackend(first);
+
+    await untilOnline(await startBackend());
+    await afterTheWait();
+
+    expect(connectionEvents()).toEqual(['restarted POWER_ON']);
+  });
+
+  it('has a silent device, which Mosquitto still calls online', async () => {
+    let jumpMs = 0;
+    const running = await startBackend({ now: () => new Date(Date.now() + jumpMs) });
+    const { connection } = startDevice();
+    await untilOnline(running);
+
+    connection.freeze();
+    // After a clock jump the backend asks for a report at once, so the test need not wait for
+    // 3 missed heartbeats.
+    jumpMs = 3_600_000;
+
+    await vi.waitFor(
+      () => {
+        expect(connectionEvents()).toEqual(['restarted POWER_ON', 'offline SILENT']);
+      },
+      { ...WAIT, timeout: 30_000 },
+    );
+  });
 });

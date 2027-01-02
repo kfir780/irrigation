@@ -16,6 +16,7 @@ import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerTapRoutes } from './routes/taps.js';
 import { Scheduler } from './scheduler/scheduler.js';
 import { CommandService } from './services/commands.js';
+import { ConnectionLog } from './services/connection-log.js';
 import { EventLog } from './services/event-log.js';
 import { HealthService } from './services/health.js';
 import { LiveUpdates } from './services/live.js';
@@ -34,12 +35,12 @@ export interface ApiDeps {
 
 /**
  * Connect the layers and add the REST API (DESIGN.md §5) to the app. Returns the scheduler,
- * which the caller starts and stops.
+ * which the caller starts and stops, and the connection log, which the caller stops.
  */
 export function registerApi(
   app: App,
   { db, clock, clockSync, clockJumps, mirror, gateway }: ApiDeps,
-): { readonly scheduler: Scheduler } {
+): { readonly scheduler: Scheduler; readonly connectionLog: ConnectionLog } {
   const taps = new TapRepository(db);
   const schedules = new ScheduleRepository(db);
   const system = new SystemRepository(db);
@@ -47,6 +48,8 @@ export function registerApi(
 
   const opener = new TapOpener(events, mirror, gateway, clockJumps);
   const live = new LiveUpdates(taps, system, events, mirror, clockSync, clockJumps);
+  const connectionLog = new ConnectionLog(events, mirror, clockSync, clock, app.log);
+  gateway.addListener(connectionLog);
   gateway.addListener(new EventLog(taps, events, mirror, gateway.sent, clock));
   gateway.addListener(live);
 
@@ -64,6 +67,9 @@ export function registerApi(
   gateway.addListener(scheduler); // After the event log, which saves the opens it waits for.
 
   clockSync.onSynced(() => {
+    connectionLog.clockSynced();
+  });
+  clockSync.onSynced(() => {
     live.stateChanged();
   });
   clockSync.onSynced(() => {
@@ -75,5 +81,5 @@ export function registerApi(
   registerCommandRoutes(app, new CommandService(taps, system, mirror, gateway, opener));
   registerLiveRoutes(app, live);
   registerHealthRoutes(app, new HealthService(gateway, clockSync));
-  return { scheduler };
+  return { scheduler, connectionLog };
 }
