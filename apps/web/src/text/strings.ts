@@ -129,6 +129,8 @@ function formatLongDuration(minutes: number): string {
 /** All text the user sees, in Hebrew. Button texts are verbs. */
 export const strings = {
   appTitle: 'השקייה משפחת פליישר',
+  /** Under the icon on the phone. The manifest and index.html repeat it: a test compares them. */
+  appShortName: 'השקייה',
 
   water: 'להשקות',
   stop: 'לעצור',

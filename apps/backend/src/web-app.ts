@@ -8,7 +8,7 @@ const HASHED_ASSETS = /[\\/]assets[\\/]/;
 
 /** A hashed file never changes: a new build has a new name. */
 const CACHE_HASHED = 'public, max-age=31536000, immutable';
-/** index.html must be checked every time, or a phone keeps loading an old build. */
+/** The rest (index.html, manifest, icons) is checked every time, or a phone keeps an old build. */
 const CACHE_CHECK = 'no-cache';
 
 export class WebAppError extends Error {
@@ -16,8 +16,8 @@ export class WebAppError extends Error {
 }
 
 /**
- * Serve the built web app from `dir` (DESIGN.md §5, Web app client): index.html at `/` and the
- * asset files. Screens are in the URL's hash, so no other path needs index.html. Routes are made
+ * Serve the built web app from `dir` (DESIGN.md §5, Web app client): index.html at `/`, the
+ * asset files, the manifest and the icons. Screens are in the URL's hash, so no other path needs index.html. Routes are made
  * for the files found now, so every other path still gets the JSON 404.
  */
 export function registerWebApp(app: App, dir: string): void {

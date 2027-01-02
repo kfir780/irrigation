@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream';
 import { errorResponseSchema, tapParamsSchema } from '@irrigation/contract';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { type App, buildApp } from './app.js';
 import { AppError } from './errors.js';
@@ -177,5 +177,21 @@ describe('unknown routes', () => {
       error: 'NOT_FOUND',
       message: 'Route GET /nope not found',
     });
+  });
+});
+
+describe('caching', () => {
+  const app = buildTestApp();
+  afterAll(() => app.close());
+
+  it.each([
+    ['an answer', '/test/taps/1', 200],
+    ['a refusal', '/test/app-error', 409],
+    ['a crash', '/test/crash', 500],
+    ['an unknown path', '/nope', 404],
+  ])('forbids it for %s', async (_name, url, status) => {
+    const response = await app.inject({ method: 'GET', url });
+    expect(response.statusCode).toBe(status);
+    expect(response.headers['cache-control']).toBe('no-store');
   });
 });
