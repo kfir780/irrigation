@@ -1,12 +1,13 @@
 import { SSE_EVENTS, type SseState, type SseTapState } from '@irrigation/contract';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api/api-client.ts';
 import { CONFIRM_TIMEOUT_MS, type CommandApi } from './commands/command-sender.ts';
 import { FakeLiveSources } from './testing/fake-live-source.ts';
-import { renderApp } from './testing/render-app.ts';
+import { renderApp, settle } from './testing/render-app.ts';
 import { systemState } from './testing/states.ts';
 import { strings } from './text/strings.ts';
+import type { AppUpdater } from './update/app-updater.ts';
 
 const NOW = new Date('2026-12-17T16:30:00Z');
 
@@ -26,6 +27,7 @@ beforeEach(() => {
   renderApp(sources, { openTap, closeTap, setActive }, {});
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -279,5 +281,128 @@ describe('the button of a tap', () => {
     await click(button(strings.stop));
     expect(closeTap).toHaveBeenCalledTimes(2);
     expect(within(card()).queryByRole('alert')).toBeNull();
+  });
+
+  describe('when the user leaves the app right after sending, and returns', () => {
+    const show = (visibility: DocumentVisibilityState) => {
+      act(() => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(visibility);
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+    const noAlert = () => {
+      expect(screen.queryByRole('alert')).toBeNull();
+    };
+
+    it('keeps the command, and sends it only once', async () => {
+      receive();
+      await water();
+      show('hidden');
+      show('visible');
+      expect(sources.all.filter(({ closed }) => !closed)).toHaveLength(1);
+      expect(mainButton()).toEqual([[strings.tapOpening, false]]);
+      receive(); // The new stream starts with the current state: not open yet.
+      expect(mainButton()).toEqual([[strings.tapOpening, false]]);
+      receiveTap({ source: 'manual' });
+      expect(mainButton()).toEqual([[strings.stop, true]]);
+      await settle(CONFIRM_TIMEOUT_MS);
+      noAlert();
+      expect(openTap).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the command if the backend answers only after the return', async () => {
+      let answer: (id: string) => void = () => undefined;
+      openTap.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      receive();
+      await water();
+      show('hidden');
+      show('visible');
+      receive();
+      answer(commandId);
+      await settle();
+      expect(mainButton()).toEqual([[strings.tapOpening, false]]);
+      receiveTap({ source: 'manual' });
+      await settle(CONFIRM_TIMEOUT_MS);
+      noAlert();
+    });
+
+    it('does not say that it failed if it worked meanwhile, also after a long time', async () => {
+      receive();
+      await water();
+      show('hidden');
+      await settle(CONFIRM_TIMEOUT_MS); // The open tap was never reported on the old stream.
+      show('visible');
+      noAlert();
+      receiveTap({ source: 'manual' });
+      noAlert();
+      expect(mainButton()).toEqual([[strings.stop, true]]);
+    });
+
+    it('does not say that it failed if only the answer got lost', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      let lose: (error: Error) => void = () => undefined;
+      openTap.mockReturnValue(new Promise((_resolve, reject) => (lose = reject)));
+      receive();
+      await water();
+      show('hidden');
+      show('visible');
+      lose(new TypeError('Load failed'));
+      await settle();
+      noAlert();
+      receiveTap({ source: 'manual' });
+      noAlert();
+    });
+
+    it('says that it may have failed if the tap is still closed', async () => {
+      receive();
+      await water();
+      show('hidden');
+      await settle(CONFIRM_TIMEOUT_MS);
+      show('visible');
+      noAlert();
+      receive();
+      expect(within(card()).getByRole('alert').textContent).toBe(
+        `${strings.mayHaveFailed.open} ${strings.notConfirmed}`,
+      );
+      expect(openTap).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+describe('looking for a new version', () => {
+  const stop = vi.fn();
+  const watch = vi.fn<AppUpdater['watch']>(() => stop);
+  const isWaiting = () => watch.mock.lastCall?.[0]();
+
+  beforeEach(() => {
+    cleanup();
+    watch.mockClear();
+    stop.mockClear();
+    renderApp(sources, { openTap, closeTap, setActive }, {}, { watch });
+  });
+
+  it('happens each time the connection is live again, and stops when it is lost', () => {
+    expect(watch).not.toHaveBeenCalled();
+    receive();
+    receive({ active: false });
+    expect(watch).toHaveBeenCalledOnce();
+    act(() => {
+      sources.latest.fail();
+    });
+    expect(stop).toHaveBeenCalledOnce();
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    receive();
+    expect(watch).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for a command until its result is there', async () => {
+    receiveTap({ source: 'manual' });
+    expect(isWaiting()).toBe(false);
+    await click(screen.getByRole('button', { name: strings.stop }));
+    expect(isWaiting()).toBe(true);
+    receive();
+    expect(isWaiting()).toBe(false);
   });
 });

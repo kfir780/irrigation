@@ -23,6 +23,13 @@ export function buildApp(options: AppOptions) {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
+  // No browser may keep an answer and show it later as if it were current (DESIGN.md §5). Only the
+  // web app's files set a header of their own.
+  app.addHook('onSend', (_request, reply, _payload, done) => {
+    if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+    done();
+  });
+
   app.setErrorHandler((error, request, reply) => {
     const { statusCode, body } = toErrorResponse(error);
     if (statusCode >= 500) {

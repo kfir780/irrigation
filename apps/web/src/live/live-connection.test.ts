@@ -1,4 +1,4 @@
-import { SSE_EVENTS, SSE_PING_INTERVAL_SEC, SSE_SILENCE_TIMEOUT_SEC } from '@irrigation/contract';
+import { SSE_EVENTS, SSE_SILENCE_TIMEOUT_SEC } from '@irrigation/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeLiveSources } from '../testing/fake-live-source.ts';
 import { systemState } from '../testing/states.ts';
@@ -6,7 +6,6 @@ import { LiveConnection, RETRY_DELAY_MS } from './live-connection.ts';
 import type { LiveAction } from './live-reducer.ts';
 
 const SILENCE_MS = SSE_SILENCE_TIMEOUT_SEC * 1000;
-const PING_MS = SSE_PING_INTERVAL_SEC * 1000;
 const LOST: LiveAction = { type: 'connection-lost' };
 const STATE: LiveAction = { type: 'state', state: systemState() };
 
@@ -111,20 +110,13 @@ describe('a silent stream', () => {
 });
 
 describe('when the page is shown again', () => {
-  it('reconnects at once if a ping was missed, also if the timers were frozen', () => {
+  it('reconnects at once, also if the stream was heard a moment ago', () => {
+    sources.latest.receiveState(systemState());
     showPage('hidden');
-    vi.setSystemTime(Date.now() + PING_MS + 1); // Moves the clock, but runs no timers.
+    expect(sources.all).toHaveLength(1);
     showPage('visible');
     expect(sources.all.map(({ closed }) => closed)).toEqual([true, false]);
-    expect(actions).toEqual([LOST]);
-  });
-
-  it('keeps a stream that was heard recently', () => {
-    showPage('hidden');
-    vi.setSystemTime(Date.now() + PING_MS);
-    showPage('visible');
-    expect(sources.all).toHaveLength(1);
-    expect(actions).toEqual([]);
+    expect(actions).toEqual([STATE, LOST]);
   });
 
   it('does not wait for the next retry', () => {

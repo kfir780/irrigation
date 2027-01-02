@@ -58,9 +58,6 @@ export function registerLiveRoutes(app: App, live: LiveUpdates): void {
     const stream = openStream(live);
     streams.add(stream);
     stream.once('close', () => streams.delete(stream));
-    return reply
-      .header('content-type', 'text/event-stream')
-      .header('cache-control', 'no-cache')
-      .send(stream);
+    return reply.header('content-type', 'text/event-stream').send(stream);
   });
 }
