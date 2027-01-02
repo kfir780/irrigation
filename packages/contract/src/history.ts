@@ -39,7 +39,10 @@ export const historyRunSchema = z.object({
   at: utcDateTimeSchema,
   tapId: tapIdSchema,
   openedBy: tapSourceSchema,
-  /** When schedules started while the tap was already open, which made it stay open longer. */
+  /**
+   * When schedules started while the tap was already open. From then on it ran from that
+   * schedule, but not always longer: it may have been open long enough already.
+   */
   extendedAt: z.array(utcDateTimeSchema),
   /** Null while it is open, or if the time is not known because the clock was wrong. */
   closedAt: utcDateTimeSchema.nullable(),

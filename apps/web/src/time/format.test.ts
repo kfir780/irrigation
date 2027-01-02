@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { formatDayAndTime, formatTime, minutesUntil } from './format.ts';
+import { formatDay, formatDayAndTime, formatTime, minutesUntil } from './format.ts';
 
 it('shows the time at home, in winter and in summer', () => {
   expect(formatTime(new Date('2026-12-17T16:42:00Z'))).toBe('18:42');
@@ -32,4 +32,18 @@ it('counts calendar days, also when the clock changes in between', () => {
   const thursday = new Date('2027-03-25T21:30:00Z'); // 23:30
   expect(formatDayAndTime(new Date('2027-03-26T03:00:00Z'), thursday)).toBe('מחר 06:00');
   expect(formatDayAndTime(new Date('2027-03-27T03:00:00Z'), thursday)).toBe('יום שבת 06:00');
+});
+
+it.each([
+  ['2026-12-31', 'היום'],
+  ['2026-12-30', 'אתמול'],
+  ['2026-12-29', 'יום שלישי 29.12'],
+  ['2026-01-01', 'יום חמישי 1.1'],
+  ['2025-12-31', 'יום רביעי 31.12.2025'],
+])('names the day %s, seen from just after midnight at home', (day, expected) => {
+  expect(formatDay(day, new Date('2026-12-30T22:05:00Z'))).toBe(expected);
+});
+
+it('leaves out the year of last week, just after New Year', () => {
+  expect(formatDay('2026-12-29', new Date('2027-01-02T10:00:00Z'))).toBe('יום שלישי 29.12');
 });

@@ -1,4 +1,11 @@
-import type { Day, ErrorCode, RejectionReason } from '@irrigation/contract';
+import type {
+  CloseSource,
+  Day,
+  ErrorCode,
+  RejectionReason,
+  SkipReason,
+  TapSource,
+} from '@irrigation/contract';
 import type { CommandAction } from '../commands/command.ts';
 
 const deviceOffline = 'אין קשר עם בקר ההשקיה';
@@ -51,6 +58,35 @@ const shortDays: Record<Day, string> = {
   THU: 'ה׳',
   FRI: 'ו׳',
   SAT: 'ש׳',
+};
+
+/** In the history: why a tap closed. */
+const closedBy: Record<CloseSource, string> = {
+  timeout: 'נסגר בסוף הזמן',
+  manual: 'נעצר ידנית',
+  system: 'נסגר כי מערכת ההשקיה כובתה',
+  boot: 'נסגר כי בקר ההשקיה הופעל מחדש',
+};
+
+/** In the history: why a scheduled run did not happen. */
+const skipped: Record<SkipReason, string> = {
+  INACTIVE: 'מערכת ההשקיה הייתה כבויה',
+  OFFLINE: 'לא היה אפשר לפתוח את הברז בזמן התזמון',
+  NOT_RUNNING: 'השרת היה כבוי או עוד לא היה מוכן',
+  RESTARTED: 'בקר ההשקיה הופעל מחדש בזמן הפתיחה',
+};
+
+/** In the history: who sent a command that the ESP32 refused. */
+const requestedBy: Record<TapSource, string> = {
+  manual: 'פקודה ידנית',
+  schedule: 'פקודה לפי תזמון',
+};
+
+/** In the history: why the ESP32 refused it. */
+const pastRejections: Record<RejectionReason, string> = {
+  SYSTEM_INACTIVE: 'מערכת ההשקיה הייתה כבויה',
+  DURATION_TOO_LONG: 'משך ההשקיה היה ארוך מדי',
+  UNKNOWN_TAP: 'הבקר לא מכיר את הברז הזה',
 };
 
 function formatMinutes(minutes: number): string {
@@ -111,6 +147,7 @@ export const strings = {
   deleteScheduleWarning: 'אם הברז משקה עכשיו לפי התזמון הזה, ההשקיה לא תיעצר.',
   everyDay: 'כל יום',
   shortDays,
+  yesterday: 'אתמול',
   today: 'היום',
   tomorrow: 'מחר',
   startAndDuration: (startTime: string, minutes: number): string =>
@@ -150,6 +187,39 @@ export const strings = {
   watering: 'משקה',
   openedBySchedule: 'לפי תזמון',
   openedManually: 'הופעל ידנית',
+
+  history: 'היסטוריה',
+  toHistory: 'להיסטוריה',
+  showOlder: 'להציג ימים קודמים',
+  historyNotLoaded: 'לא ניתן לטעון את ההיסטוריה',
+  noHistory: 'אין עדיין היסטוריה',
+  noRunsInTheseDays: 'לא היו השקיות בימים האלה',
+  noOlderDays: 'אין ימים קודמים',
+  /** If the tap's name is not known. */
+  tapNumber: (id: number): string => `ברז ${String(id)}`,
+  /** Times are HH:mm. */
+  run: (from: string, to: string, minutes: number, nextDay: boolean): string =>
+    `${from} עד ${to}${nextDay ? ' למחרת' : ''} (${formatMinutes(minutes)})`,
+  shortRun: (from: string): string => `${from} (פחות מדקה)`,
+  stillOpen: (from: string): string => `נפתח ב-${from}, עדיין פתוח`,
+  /** There is no contact with the ESP32 now. */
+  maybeOpen: (from: string): string => `נפתח ב-${from}, לא ידוע אם נסגר`,
+  closeTimeUnknown: (from: string): string => `נפתח ב-${from}, שעת הסגירה לא ידועה`,
+  /** Follows how the tap was opened. `another`: it was already opened by a schedule. */
+  schedulesJoined: (times: readonly string[], another: boolean): string => {
+    const when = times.map((time) => `וב-${time}`).join(' ');
+    return times.length === 1
+      ? `${when} התחיל גם תזמון${another ? ' נוסף' : ''}`
+      : `${when} התחילו גם תזמונים${another ? ' נוספים' : ''}`;
+  },
+  closedBy,
+  didNotRunAt: (time: string): string => `ההשקיה של ${time} לא התקיימה`,
+  didNotRun: 'השקיה לפי תזמון לא התקיימה',
+  plannedTimeUnknown: 'השעה המתוכננת לא נשמרה',
+  skipped,
+  commandRejected: (time: string): string => `${time}, בקר ההשקיה לא ביצע את הפקודה`,
+  requestedBy,
+  pastRejections,
 
   connecting: 'מתחבר…',
   reconnecting: 'החיבור התנתק, מתחבר מחדש…',

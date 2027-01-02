@@ -126,3 +126,14 @@ it('drops a request that gets no answer, so that it cannot arrive much later', a
   await vi.advanceTimersByTimeAsync(1);
   expect(await result).toMatchObject({ message: 'No answer to POST /taps/1/open' });
 });
+
+it('loads the newest history, and the days before a day', async () => {
+  const history = { days: [], nextBefore: '2026-12-24' };
+  fetchFn.mockImplementation(() => Promise.resolve(Response.json(history)));
+  expect(await api.getHistory()).toEqual(history);
+  await api.getHistory('2026-12-24');
+  expect(fetchFn.mock.calls.map(([path]) => path)).toEqual([
+    '/history',
+    '/history?before=2026-12-24',
+  ]);
+});

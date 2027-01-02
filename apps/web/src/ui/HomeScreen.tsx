@@ -1,9 +1,11 @@
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { SYSTEM } from '../commands/command.ts';
 import type { LiveState } from '../live/live-reducer.ts';
 import type { GardenActions } from '../live/use-garden.ts';
 import { useSchedules } from '../queries/use-lists.ts';
+import { HISTORY_HREF } from '../router.ts';
 import { findNextRun } from '../schedules/next-run.ts';
 import { strings } from '../text/strings.ts';
 import { useNow } from '../time/use-now.ts';
@@ -67,6 +69,9 @@ export function HomeScreen({ live, actions }: HomeScreenProps) {
           ))}
         </Stack>
       )}
+      <Button fullWidth variant="outlined" href={HISTORY_HREF} sx={{ marginBlockStart: 2 }}>
+        {strings.toHistory}
+      </Button>
     </PageShell>
   );
 }
