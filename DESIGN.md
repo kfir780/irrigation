@@ -205,7 +205,7 @@ The backend saves in `events` (§6) when the ESP32 goes offline, comes back and 
 | PUT    | `/system`                    | `{ active }`                          | 202                           |
 | GET    | `/events`                    |                                       | SSE stream                    |
 | GET    | `/health`                    |                                       | 200 health                    |
-| GET    | `/history`                   |                                       | (v2) events log               |
+| GET    | `/history?before=`           |                                       | 200 history / 400             |
 
 - Commands return **202 Accepted** with body `{ "commandId" }`: the real result arrives through SSE once the ESP32 reports state. The UI uses `commandId` to match a later `command-rejected` event to its command.
 - **400**: invalid input (e.g. duration over max). **404**: the tap or schedule in the path does not exist. **409**: valid input that conflicts with current state (system inactive, tap running from a schedule, schedule overlap).
@@ -219,6 +219,20 @@ The backend saves in `events` (§6) when the ESP32 goes offline, comes back and 
 - A schedule's routes check that it belongs to the tap in the path.
 - `GET /health` is for the container's health check and for checking the Pi by hand: `{ "status": "ok", "broker": "connected" | "disconnected", "clockSynced" }`. It is 200 whenever the backend answers. The broker connection and the clock are information only: restarting the backend would fix neither, and the ESP32 being offline is not a backend problem.
 - `PATCH /taps/{id}` renames a tap. Names are trimmed, 1 to 50 characters. An unknown tap is 404 `UNKNOWN_TAP`, here and on every other `/taps/{id}` route.
+
+### History (`GET /history`)
+
+- Answers `{ days: [ { date, items, shortDrops } ], nextBefore }`: at most **7 days** (`HISTORY_PAGE_DAYS`), newest first, only days on which something happened.
+- `before` (`YYYY-MM-DD`, optional) asks for the days before that day; without it, up to and including today. `nextBefore` is the `before` of the next request, or null if there is nothing older. It jumps over empty periods, so a page is only empty if there is nothing at all. Days are at home (Asia/Jerusalem).
+- **Order:** by time, newest first. Events are not always saved in the order of their times: a restart is saved with its boot time, and an `offline` 5 s late (§4). So items are sorted and put into days by `at`, and `id` only decides between equal times.
+- Every item has `kind`, `id` (of the event it starts with) and `at`:
+  - `run`: `{ tapId, openedBy, extendedAt, closedAt, closedBy }`. One item from open to close, on the day it started. `extendedAt` lists when schedules started while the tap was already open. `closedAt` and `closedBy` are null while it is open.
+  - `skipped`: `{ tapId, reason }`, on the day it was **planned** for, with the planned start as `at`. `at` is null, and the item last in its day, for events from before `scheduled_at` existed. `reason` is a skip reason (§7), or `RESTARTED` if the ESP32 restarted.
+  - `rejected`: `{ tapId, requestedBy, reason }`.
+  - `offline`: `{ until, untilExact }`, for offline periods of **5 minutes or more** (`SHORT_DROP_MAX_SEC`), or that still last (`until` is null). `untilExact` is false for `NOT_WATCHED`: it came back then or earlier.
+  - `restarted`: `{ reason }`, the `resetReason`.
+- `shortDrops`: `{ count, byHour: [ { hour, count } ] }`, the offline periods shorter than 5 minutes. They are only counted, so a day with hundreds of them stays small. A short drop caused by a restart of the ESP32 is not counted, since the restart is shown.
+- **Which event closes a run** is taken from the order in which they were saved, not from `at`: after a power cut the Pi's clock can be behind until it is synced, and a close then seems to come before its open. Its `closedAt` is then null, with `closedBy` set.
 
 ### SSE (`GET /events`)
 

@@ -5,6 +5,7 @@ import { defineConfig } from 'vitest/config';
 // By file, not by package name: Node loads this config and would need the contract to be built.
 import {
   EVENTS_URL,
+  HISTORY_URL,
   SCHEDULES_URL,
   SYSTEM_URL,
   TAPS_URL,
@@ -26,7 +27,7 @@ function backendProxy(mode: string): Record<string, ProxyOptions> {
     },
   };
   return Object.fromEntries(
-    [TAPS_URL, SCHEDULES_URL, SYSTEM_URL, EVENTS_URL].map((path) => [path, backend]),
+    [TAPS_URL, SCHEDULES_URL, SYSTEM_URL, EVENTS_URL, HISTORY_URL].map((path) => [path, backend]),
   );
 }
 
