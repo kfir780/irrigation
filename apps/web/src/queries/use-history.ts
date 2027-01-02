@@ -6,7 +6,7 @@ import {
   type UseMutationResult,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { LiveState } from '../live/live-reducer.ts';
 import { useQueryApi, type QueryApi } from './query-api.ts';
 
@@ -50,11 +50,37 @@ function withOlder(history: History, page: History): History {
 }
 
 /**
- * The days loaded so far. Starts again with the first page each time the screen is opened. Loads
- * the same days again when a tap opens or closes and when SSE reconnects; until the answer
- * arrives, the old ones stay on screen.
+ * Returns a function that loads the days on screen again. While that runs, more calls only make
+ * it load once more at the end: a burst of changes causes two loads at most, and the last one
+ * starts after the last change.
  */
-export function useHistory({ connection, system }: LiveState): UseQueryResult<History> {
+function useReload(): () => void {
+  const queryClient = useQueryClient();
+  const state = useRef({ isRunning: false, isNeeded: false });
+  return useCallback(() => {
+    const run = async () => {
+      const { current } = state;
+      current.isNeeded = true;
+      if (current.isRunning) return;
+      current.isRunning = true;
+      while (current.isNeeded) {
+        current.isNeeded = false;
+        // A load that started earlier, e.g. the first one, may have missed the change.
+        await queryClient.cancelQueries({ queryKey: HISTORY_KEY });
+        await queryClient.invalidateQueries({ queryKey: HISTORY_KEY });
+      }
+      current.isRunning = false;
+    };
+    void run();
+  }, [queryClient]);
+}
+
+/**
+ * The days loaded so far. Starts again with the first page each time the screen is opened. Loads
+ * the same days again when the backend says that the history changed, and when SSE reconnects,
+ * since that message may have been missed. Until the answer arrives, the old days stay on screen.
+ */
+export function useHistory({ connection, historyChanges }: LiveState): UseQueryResult<History> {
   const api = useQueryApi();
   const queryClient = useQueryClient();
   const query = useQuery({
@@ -64,20 +90,15 @@ export function useHistory({ connection, system }: LiveState): UseQueryResult<Hi
     gcTime: 0,
   });
 
-  const reported = JSON.stringify([
-    connection === 'live',
-    system?.taps.map(({ tapId, open }) => [tapId, open]),
-  ]);
-  const loadedFor = useRef(reported);
+  const reload = useReload();
+  const isLive = connection === 'live';
+  const seen = useRef({ isLive, historyChanges });
   useEffect(() => {
-    if (loadedFor.current === reported) return;
-    loadedFor.current = reported;
-    if (connection !== 'live') return;
-    // A first load that is still running may have missed the change, and would be used as it is.
-    void queryClient
-      .cancelQueries({ queryKey: HISTORY_KEY })
-      .then(() => queryClient.invalidateQueries({ queryKey: HISTORY_KEY }));
-  }, [connection, reported, queryClient]);
+    const before = seen.current;
+    seen.current = { isLive, historyChanges };
+    const reconnected = isLive && !before.isLive;
+    if (reconnected || historyChanges !== before.historyChanges) reload();
+  }, [isLive, historyChanges, reload]);
   return query;
 }
 

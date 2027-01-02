@@ -1,10 +1,13 @@
 import type { History, Tap, TapId } from '@irrigation/contract';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
+import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useLayoutEffect } from 'react';
-import { isTapItem } from '../history/describe.ts';
+import { useLayoutEffect, useState } from 'react';
+import { deviceContact } from '../history/describe.ts';
+import { onlyTap } from '../history/filter.ts';
 import type { LiveState } from '../live/live-reducer.ts';
 import { useHistory, useOlderHistory } from '../queries/use-history.ts';
 import { useTaps } from '../queries/use-lists.ts';
@@ -51,6 +54,36 @@ function OlderDays({ nextBefore }: { readonly nextBefore: string | null }) {
   );
 }
 
+interface TapFilterProps {
+  readonly taps: readonly { readonly id: TapId; readonly name: string }[];
+  /** Undefined: all taps. */
+  readonly tapId: TapId | undefined;
+  readonly onChange: (tapId: TapId | undefined) => void;
+}
+
+const ALL_TAPS = 'all';
+
+function TapFilter({ taps, tapId, onChange }: TapFilterProps) {
+  return (
+    <TextField
+      select
+      fullWidth
+      label={strings.tap}
+      value={tapId ?? ALL_TAPS}
+      onChange={({ target }) => {
+        onChange(target.value === ALL_TAPS ? undefined : Number(target.value));
+      }}
+    >
+      <MenuItem value={ALL_TAPS}>{strings.allTaps}</MenuItem>
+      {taps.map(({ id, name }) => (
+        <MenuItem key={id} value={id}>
+          <bdi>{name}</bdi>
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
 interface DaysProps {
   readonly history: History;
   /** Undefined while they load. */
@@ -60,35 +93,29 @@ interface DaysProps {
 
 function Days({ history, taps, live }: DaysProps) {
   const now = useNow();
-  const reported = live.system?.taps;
+  const [chosen, setChosen] = useState<TapId>();
+  const reported = live.system?.taps.map(({ tapId, name }) => ({ id: tapId, name })) ?? [];
+  // SSE has the newest names, but no taps until the ESP32 has reported.
+  const known = reported.length > 0 ? reported : (taps ?? []);
   const tapName = (tapId: TapId): string =>
-    reported?.find((tap) => tap.tapId === tapId)?.name ??
-    taps?.find(({ id }) => id === tapId)?.name ??
-    strings.tapNumber(tapId);
+    [...known, ...(taps ?? [])].find(({ id }) => id === tapId)?.name ?? strings.tapNumber(tapId);
 
   if (history.days.length === 0) return <Typography>{strings.noHistory}</Typography>;
-  const days = history.days
-    .map(({ date, items }) => ({ date, items: items.filter(isTapItem) }))
-    .filter(({ items }) => items.length > 0);
+  const days = chosen === undefined ? history.days : onlyTap(history.days, chosen);
+  const context = { contact: deviceContact(live), tapName };
   return (
     <>
-      {days.length === 0 && <Typography>{strings.noRunsInTheseDays}</Typography>}
-      {days.map(({ date, items }) => (
-        <HistoryDayCard
-          key={date}
-          date={date}
-          items={items}
-          now={now}
-          tapName={tapName}
-          current={live.connection === 'live' && live.system?.online === true}
-        />
+      <TapFilter taps={known} tapId={chosen} onChange={setChosen} />
+      {days.length === 0 && <Typography>{strings.nothingForTap}</Typography>}
+      {days.map((day) => (
+        <HistoryDayCard key={day.date} day={day} now={now} context={context} />
       ))}
       <OlderDays nextBefore={history.nextBefore} />
     </>
   );
 }
 
-/** When each tap was open, and which runs did not happen, newest first. */
+/** When each tap was open, which runs did not happen, and the contact with the ESP32. */
 export function HistoryScreen({ live }: { readonly live: LiveState }) {
   const history = useHistory(live);
   const taps = useTaps().data; // Here, so that they load together with the history.

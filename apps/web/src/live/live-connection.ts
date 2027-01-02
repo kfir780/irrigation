@@ -65,6 +65,8 @@ export class LiveConnection {
       } else if (name === SSE_EVENTS.commandRejected) {
         const rejection = sseCommandRejectedSchema.parse(data);
         this.dispatch({ type: 'command-rejected', rejection });
+      } else if (name === SSE_EVENTS.historyChanged) {
+        this.dispatch({ type: 'history-changed' });
       }
     } catch (error) {
       console.error(`Ignored a ${name} event that does not match the contract`, error);

@@ -13,6 +13,8 @@ export interface LiveState {
   readonly connection: ConnectionStatus;
   /** The last state the backend sent. Undefined until the first one. Commands never change it. */
   readonly system: SseState | undefined;
+  /** Grows by one each time the backend says that the history changed. */
+  readonly historyChanges: number;
   /** Commands that wait for their result, or that failed. */
   readonly commands: Commands;
 }
@@ -26,6 +28,7 @@ interface ForCommand {
 export type LiveAction =
   | { readonly type: 'state'; readonly state: SseState }
   | { readonly type: 'connection-lost' }
+  | { readonly type: 'history-changed' }
   | { readonly type: 'command-rejected'; readonly rejection: SseCommandRejected }
   | (ForCommand & { readonly type: 'command-sent'; readonly action: CommandAction })
   | (ForCommand & { readonly type: 'command-accepted'; readonly commandId: CommandId })
@@ -35,6 +38,7 @@ export type LiveAction =
 export const INITIAL_LIVE_STATE: LiveState = {
   connection: 'connecting',
   system: undefined,
+  historyChanges: 0,
   commands: new Map(),
 };
 
@@ -84,12 +88,15 @@ export function liveReducer(current: LiveState, action: LiveAction): LiveState {
   switch (action.type) {
     case 'state':
       return {
+        ...current,
         connection: 'live',
         system: action.state,
         commands: withoutDone(current.commands, action.state),
       };
     case 'connection-lost':
       return { ...current, connection: 'reconnecting' };
+    case 'history-changed':
+      return { ...current, historyChanges: current.historyChanges + 1 };
     case 'command-sent': {
       const command: Command = {
         action: action.action,
